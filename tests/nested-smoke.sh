@@ -14,11 +14,12 @@ unset WAYLAND_SOCKET
 host_pid=
 wm_pid=
 demo_pid=
+multi_pid=
 cleanup() {
 	local status=$?
 	trap - EXIT
 	local pid
-	for pid in "$demo_pid" "$wm_pid" "$host_pid"; do
+	for pid in "$multi_pid" "$demo_pid" "$wm_pid" "$host_pid"; do
 		if [[ -n $pid ]]; then
 			kill "$pid" 2>/dev/null || true
 			wait "$pid" || true
@@ -54,6 +55,13 @@ wait_count() {
 	done
 	echo "Timed out waiting for $threshold matches of $pattern in $file" >&2
 	return 1
+}
+
+after_key() {
+	local file=$1 pattern=$2 key=$3 before
+	before=$(grep -Ec "$pattern" "$file" || true)
+	xdotool key "$key"
+	wait_count "$file" "$pattern" "$((before + 1))"
 }
 
 env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET "$wm" >"$log/missing-parent.stdout" 2>"$log/missing-parent.log" && exit 1
@@ -108,7 +116,7 @@ xdotool key super+Return
 wait_log "$log/opossum.log" 'Mapped proof.second'
 wait_log "$log/beta.log" 'wl_keyboard#[0-9]+.enter\('
 
-# Move to the exposed strip of Alpha and click to raise it above Beta.
+# Move to the left-hand tile and click to focus Alpha.
 xdotool mousemove --window "$host_window" 265 330
 xdotool click 1
 wait_count "$log/alpha.log" 'wl_keyboard#[0-9]+.enter\(' 2
@@ -145,6 +153,53 @@ for y in range(0, height, 4):
             colors[rgb] += 1
 assert all(count > 100 for count in colors.values()), colors
 PYTEST
+# The left and right tiles are 538 logical pixels wide at this output size.
+configure='xdg_toplevel#[0-9]+.configure'
+enter='wl_keyboard#[0-9]+.enter\('
+leave='wl_keyboard#[0-9]+.leave\('
+wait_log "$log/beta.log" "$configure\(538, 724,"
+after_key "$log/alpha.log" "$enter" super+Left
+after_key "$log/beta.log" "$enter" super+Right
+after_key "$log/alpha.log" "$configure\(591, 724," super+ctrl+Right
+after_key "$log/beta.log" "$configure\(591, 724," super+shift+Left
+after_key "$log/alpha.log" "$configure\(591, 724," super+shift+Right
+
+after_key "$log/alpha.log" "$enter" super+shift+2
+after_key "$log/beta.log" "$enter" super+2
+wait_log "$log/beta.log" "$configure\(1084, 724,"
+after_key "$log/alpha.log" "$enter" super+1
+after_key "$log/beta.log" "$enter" super+2
+after_key "$log/beta.log" "$leave" super+shift+1
+after_key "$log/beta.log" "$enter" super+1
+
+after_key "$log/beta.log" "$configure\(538, 724," super+ctrl+Left
+after_key "$log/beta.log" "$configure\(485, 724," super+space
+after_key "$log/beta.log" "$configure\(1084, 724," super+space
+after_key "$log/beta.log" "$configure\(538, 724," super+space
+after_key "$log/beta.log" "$configure\(1100, 740," super+f
+after_key "$log/beta.log" "$configure\(538, 724," super+f
+after_key "$log/beta.log" "$configure\(1100, 740," super+m
+after_key "$log/beta.log" "$configure\(538, 724," super+m
+
+float_geometry=$(sed -nE 's/.*xdg_surface#[0-9]+.set_window_geometry\(-?[0-9]+, -?[0-9]+, ([0-9]+), ([0-9]+)\).*/\1 \2/p' "$log/beta.log" | sed -n '1p')
+read -r float_width float_height <<< "$float_geometry"
+after_key "$log/beta.log" "$configure\($float_width, $float_height," super+v
+after_key "$log/beta.log" "$configure\($((float_width + 24)), $float_height," super+ctrl+Right
+
+xdotool mousemove --window "$host_window" 560 390
+xdotool keydown Super_L mousedown 1 sleep 0.15 mousemove --window "$host_window" 640 420 sleep 0.15 mouseup 1 keyup Super_L
+expected_width=$((float_width + 24 + 40))
+expected_height=$((float_height + 30))
+before=$(grep -Ec "$configure\($expected_width, $expected_height," "$log/beta.log" || true)
+xdotool keydown Super_L mousedown 3 sleep 0.15 mousemove --window "$host_window" 680 450 sleep 0.15 mouseup 3 keyup Super_L
+wait_count "$log/beta.log" "$configure\($expected_width, $expected_height," "$((before + 1))"
+
+after_key "$log/alpha.log" "$enter" super+shift+s
+after_key "$log/beta.log" "$enter" super+s
+after_key "$log/alpha.log" "$enter" super+s
+after_key "$log/beta.log" "$enter" super+s
+echo "PASS: tiling layouts, directional focus, keyboard tile swap and resize, workspaces, fullscreen, maximize, floating drag and scratchpad"
+
 xdotool key super+q
 wait_log "$log/beta.log" 'xdg_toplevel#[0-9]+.close\('
 wait_count "$log/alpha.log" 'wl_keyboard#[0-9]+.enter\(' 3
@@ -155,7 +210,7 @@ WAYLAND_DISPLAY="$socket" WAYLAND_DEBUG=client weston-eventdemo \
 demo_pid=$!
 wait_log "$log/eventdemo.log" 'wl_surface#[0-9]+.attach\(wl_buffer'
 sleep 0.4
-xdotool mousemove --window "$host_window" 500 210
+xdotool mousemove --window "$host_window" 800 20
 xdotool click 3
 wait_log "$log/eventdemo.log" 'xdg_popup#[0-9]+.configure\('
 wait_log "$log/eventdemo.log" 'xdg_popup#[0-9]+.grab\('
@@ -168,6 +223,37 @@ wait_log "$log/eventdemo.log" 'xdg_toplevel#[0-9]+.close\('
 wait "$demo_pid"
 demo_pid=
 echo "PASS: Weston titlebar menu configured, grabbed and dismissed through xdg_popup"
+
+# Nest a second compositor so closing either of its host windows removes one
+# virtual output while the other keeps running.
+WAYLAND_DISPLAY="$socket" WLR_RENDERER=pixman "$wm" --nested --outputs 2 \
+	--startup 'exec env WAYLAND_DEBUG=client foot -c /dev/null -a proof.migration 2>"$OPOSSUM_QA/migration.log"' \
+	>"$log/multi.stdout" 2>"$log/multi.log" &
+multi_pid=$!
+wait_log "$log/multi.stdout" '^WAYLAND_DISPLAY='
+multi_socket=$(sed -n 's/^WAYLAND_DISPLAY=//p' "$log/multi.stdout")
+WAYLAND_DISPLAY="$multi_socket" wayland-info >"$log/multi-before.log"
+test "$(grep -c "interface: 'wl_output'" "$log/multi-before.log")" -eq 2
+wait_log "$log/migration.log" 'wl_surface#[0-9]+.enter\(wl_output'
+migrating_surface=$(sed -nE 's/.*get_xdg_surface\(new id xdg_surface#[0-9]+, (wl_surface#[0-9]+)\).*/\1/p' "$log/migration.log" | sed -n '1p')
+test -n "$migrating_surface"
+migration_enter="$migrating_surface.enter\(wl_output"
+wait_log "$log/migration.log" "$migration_enter"
+enters=$(grep -Ec "$migration_enter" "$log/migration.log")
+xdotool mousemove --window "$host_window" 800 180
+xdotool click 1
+xdotool key super+q
+for (( attempt=0; attempt<60; attempt++ )); do
+	WAYLAND_DISPLAY="$multi_socket" wayland-info >"$log/multi-after.log"
+	if [[ $(grep -c "interface: 'wl_output'" "$log/multi-after.log") -eq 1 ]]; then break; fi
+	sleep 0.1
+done
+test "$(grep -c "interface: 'wl_output'" "$log/multi-after.log")" -eq 1
+wait_count "$log/migration.log" "$migration_enter" "$((enters + 1))"
+xdotool key super+q
+wait "$multi_pid"
+multi_pid=
+echo "PASS: two nested outputs, client relocation and session survival after one output closes"
 
 timeout 5 env WAYLAND_DISPLAY="$socket" wl-copy 'opossumWM clipboard' 2>"$log/wl-copy.log"
 copied=$(timeout 5 env WAYLAND_DISPLAY="$socket" wl-paste --no-newline)

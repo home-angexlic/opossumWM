@@ -51,6 +51,7 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&output->request_state.link);
 	wl_list_remove(&output->destroy.link);
 	wl_list_remove(&output->link);
+	view_output_removed(server, output->device);
 	free(output);
 	if (server->nested && !server->stopping && wl_list_empty(&server->outputs)) {
 		wl_display_terminate(server->display);

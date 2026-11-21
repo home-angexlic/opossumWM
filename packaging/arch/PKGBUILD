@@ -1,14 +1,14 @@
 pkgname=opossumwm
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
-pkgdesc='Native Wayland compositor with a stacked window layout'
+pkgdesc='Native Wayland compositor with tiling and workspaces'
 arch=('x86_64')
 license=('MIT')
 depends=('glibc' 'wlroots0.20' 'wayland' 'libxkbcommon')
 makedepends=('meson' 'ninja' 'wayland-protocols')
 optdepends=('foot: default Wayland terminal')
 source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('dc012f12ad1268c5570bce4564534f607cb4e9a2f30b32d22e9753c1dcb14916')
+sha256sums=('6e85ce49c81e49efc89eab0152de7f3d5c6638d645998290eedb7f8fd51a6de4')
 
 build() {
   arch-meson "$pkgname-$pkgver" build

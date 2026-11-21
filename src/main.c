@@ -138,9 +138,10 @@ static void finish(struct server *server) {
 }
 
 static void usage(FILE *stream) {
-	fputs("Usage: opossumwm [--nested | --tty] [--startup COMMAND] [--verbose]\n"
+	fputs("Usage: opossumwm [--nested | --tty] [--outputs N] [--startup COMMAND] [--verbose]\n"
 		"  --nested, -n       Run inside an existing Wayland session (default)\n"
 		"  --tty, -t          Start a direct DRM/libinput session from a Linux VT\n"
+		"  --outputs N        Open 1 to 8 nested output windows\n"
 		"  --startup, -s      Run a shell command on the new Wayland display\n"
 		"  --verbose, -v      Enable debug logging\n"
 		"  --help, -h         Show this help\n"
@@ -151,6 +152,7 @@ int main(int argc, char **argv) {
 	const struct option options[] = {
 		{"nested", no_argument, NULL, 'n'},
 		{"tty", no_argument, NULL, 't'},
+		{"outputs", required_argument, NULL, 'o'},
 		{"startup", required_argument, NULL, 's'},
 		{"verbose", no_argument, NULL, 'v'},
 		{"help", no_argument, NULL, 'h'},
@@ -159,12 +161,22 @@ int main(int argc, char **argv) {
 	};
 	bool nested = false, tty = false;
 	char *startup = NULL;
+	int outputs = 1;
+	bool outputs_set = false;
 	enum wlr_log_importance verbosity = WLR_INFO;
 	int option;
-	while ((option = getopt_long(argc, argv, "nts:vhV", options, NULL)) != -1) {
+	while ((option = getopt_long(argc, argv, "nto:s:vhV", options, NULL)) != -1) {
 		switch (option) {
 		case 'n': nested = true; break;
 		case 't': tty = true; break;
+		case 'o':
+			if (optarg[0] < '1' || optarg[0] > '8' || optarg[1] != '\0') {
+				fputs("--outputs expects a number from 1 to 8.\n", stderr);
+				return EXIT_FAILURE;
+			}
+			outputs = optarg[0] - '0';
+			outputs_set = true;
+			break;
 		case 's': startup = optarg; break;
 		case 'v': verbosity = WLR_DEBUG; break;
 		case 'h': usage(stdout); return EXIT_SUCCESS;
@@ -172,7 +184,7 @@ int main(int argc, char **argv) {
 		default: usage(stderr); return EXIT_FAILURE;
 		}
 	}
-	if (optind < argc || (nested && tty)) {
+	if (optind < argc || (tty && (nested || outputs_set))) {
 		usage(stderr);
 		return EXIT_FAILURE;
 	}
@@ -221,10 +233,14 @@ int main(int argc, char **argv) {
 		wlr_log(WLR_ERROR, "Could not start the display backend");
 		goto cleanup;
 	}
-	if (server.nested && (wlr_wl_output_create(server.backend) == NULL ||
-			wl_list_empty(&server.outputs))) {
-		wlr_log(WLR_ERROR, "Could not open the nested opossumWM window");
-		goto cleanup;
+	if (server.nested) {
+		for (int i = 0; i < outputs; i++) {
+			if (wlr_wl_output_create(server.backend) == NULL ||
+					wl_list_length(&server.outputs) != i + 1) {
+				wlr_log(WLR_ERROR, "Could not open nested output %d", i + 1);
+				goto cleanup;
+			}
+		}
 	}
 	if (setenv("WAYLAND_DISPLAY", socket, 1) != 0 ||
 			unsetenv("WAYLAND_SOCKET") != 0 || unsetenv("DISPLAY") != 0 ||

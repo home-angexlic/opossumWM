@@ -1,6 +1,6 @@
 # opossumWM
 
-opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.1.0 is the first development milestone. It opens native Wayland applications in a stacked desktop, routes keyboard and pointer input, and uses the wlroots scene graph to render damaged regions.
+opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.2.0 adds automatic tiling and workspaces to the native Wayland desktop. It routes keyboard and pointer input through wlroots and uses the scene graph to render damaged regions.
 
 ## Requirements
 
@@ -19,7 +19,7 @@ opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.1.0 is the 
 2. Clone this repository. If you downloaded the source archive instead, extract it and open the resulting `opossumWM` folder.
 
    ```sh
-   git clone --branch release/opossumwm-0.1.0 https://github.com/home-angexlic/opossumWM.git
+   git clone --branch phase-2 https://github.com/home-angexlic/opossumWM.git
    cd opossumWM
    ```
 
@@ -41,7 +41,7 @@ Press **Super+Shift+Escape** to quit. If the parent desktop captures the shortcu
 
 ## Build the editable source with Meson
 
-The Arch recipe packages the bundled 0.1.0 source archive. Run these commands from the repository root to build local code changes.
+The Arch recipe packages the bundled 0.2.0 source archive. Run these commands from the repository root to build local code changes.
 
 ```sh
 sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon foot
@@ -66,11 +66,23 @@ WLR_RENDERER=pixman ./build/opossumwm --nested --startup foot
 
 | Input | Action |
 | --- | --- |
-| Click a window | Focus it and bring it to the front |
+| Click a window | Focus the window |
 | Super+Return | Start a terminal |
-| Super+Tab | Cycle through mapped windows |
+| Super+Tab or Super+arrow | Cycle focus or focus a window in that direction |
 | Super+Q | Ask the focused application to close |
+| Super+1–9 | Switch workspace |
+| Super+Shift+1–9 | Send the focused window to another workspace |
+| Super+Space | Cycle this workspace through dwindle, master-stack, and monocle |
+| Super+V | Toggle tiling and floating |
+| Super+F or Super+M | Toggle fullscreen or maximize |
+| Super+Shift+arrow | Move a floating window or swap two tiled windows |
+| Super+Ctrl+arrow | Resize a floating window or adjust the main tile split |
+| Super+left drag / Super+right drag | Move or resize a floating window |
+| Super+Shift+S | Put the focused window in the single-window scratchpad |
+| Super+S | Show or hide the scratchpad window |
 | Super+Shift+Escape | End the opossumWM session |
+
+Super is the Windows key on most keyboards. Workspaces use the number row. In monocle, use Super+Tab to cycle windows that share the same tile.
 
 Set `OPOSSUMWM_TERMINAL` to an executable name or path before starting opossumWM to replace the default. Use `--startup 'command with arguments'` to run a shell command on the nested display. To launch a separate native client from your host terminal, take the socket name printed by opossumWM and run `WAYLAND_DISPLAY=wayland-N foot`, substituting that name.
 
@@ -78,12 +90,14 @@ The parent compositor can intercept your shortcuts. Close the **opossumWM** host
 
 See [testing and TTY launch](docs/testing.md) and [architecture](docs/architecture.md) for details.
 
-## Phase 1 coverage
+## Window management
 
-- Wayland core surface and subsurface handling, `xdg-shell` v5 toplevels and popups, and the standard Wayland data-device clipboard path.
-- Nested Wayland backend, one nested output window, and an explicit DRM/libinput mode for hardware testing.
-- Click-to-focus, active-window state, application launch, orderly shutdown, and client window-close requests.
+- **Dwindle** divides the remaining area along its longer side for each successive tile. **Master-stack** places the first tile beside a vertical stack. **Monocle** gives the tiled windows the same area and raises the focused one. Tiles use eight-pixel gaps.
+- All outputs switch to the same numbered workspace. Each workspace remembers its layout and focus. Within it, each output tiles the windows assigned to that output. Windows relocate to an available output when their output closes.
+- To try multiple outputs in a nested session, use `opossumwm --nested --outputs 2 --startup foot`. The parent compositor places the resulting host windows.
+- Fullscreen hides other windows on that output. Maximizing fills the output while keeping other windows available.
+- Send a visible scratchpad window to another workspace to return it to regular window management and free the scratchpad slot.
 
-Tiling, floating-window controls, workspaces, fullscreen, output configuration, TOML, animations and effects are future milestones. Desktop protocols for a panel, screenshots, screen sharing, locking and XWayland are also pending.
+The smoke test uses the Pixman renderer in nested Arch Linux. Physical DRM output, GPU rendering, and physical hotplug still need hardware testing. Workspace animations, adjustable monitor settings and gaps, TOML, window rules, and XWayland are future work.
 
 The implementation follows the wlroots 0.20.2 API and draws on the upstream TinyWL example. The upstream license notices are included. [wlroots 0.20.2 TinyWL](https://gitlab.freedesktop.org/wlroots/wlroots/-/tree/0.20.2/tinywl)
