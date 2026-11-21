@@ -19,7 +19,7 @@ opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.1.0 is the 
 2. Clone this repository. If you downloaded the source archive instead, extract it and open the resulting `opossumWM` folder.
 
    ```sh
-   git clone https://github.com/home-angexlic/opossumWM.git
+   git clone --branch release/opossumwm-0.1.0 https://github.com/home-angexlic/opossumWM.git
    cd opossumWM
    ```
 
