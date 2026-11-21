@@ -59,15 +59,17 @@ try:
     request("SelectSources", "(oa{sv})", session, types=("u", 1), cursor_mode=("u", 1))
     streams = request("Start", "(osa{sv})", session, "")["streams"]
     assert len(streams) == 1, streams
-    node, _ = streams[0]
+    node, properties = streams[0]
+    serial = properties.get("pipewire-serial")
+    source = f"target-object={serial}" if serial is not None else f"path={node}"
     response, fds = bus.call_with_unix_fd_list_sync(
         SERVICE, DESKTOP, SCREENCAST, "OpenPipeWireRemote", GLib.Variant("(oa{sv})", (session, {})),
         GLib.VariantType.new("(h)"), Gio.DBusCallFlags.NONE, 10000, None, None)
     fd = fds.get(response.unpack()[0])
     try:
         target = Path(sys.argv[1])
-        subprocess.run(["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", f"path={node}", "num-buffers=1",
-                        "!", "video/x-raw", "!", "filesink", f"location={target}"],
+        subprocess.run(["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", source, "num-buffers=1",
+                        "!", "video/x-raw", "!", "filesink", "enable-last-sample=false", f"location={target}"],
                        pass_fds=(fd,), check=True, timeout=20)
         assert target.stat().st_size > 0, "Empty PipeWire video frame"
         print(f"PASS: Desktop portal delivered a PipeWire video frame ({target.stat().st_size} bytes)")

@@ -1,6 +1,6 @@
 # opossumWM
 
-opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.5.0 adds desktop integration for Waybar, Fuzzel, Mako, screenshots, screen sharing, screen locking, and optional XWayland. An optional SceneFX build adds GPU rounded corners and background blur.
+opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.6.0 adds frame profiling, allocates effects on demand, and documents portal compatibility. An optional SceneFX build adds GPU rounded corners and background blur.
 
 ## Requirements
 
@@ -19,7 +19,7 @@ opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.5.0 adds de
 2. Clone this repository. If you downloaded the source archive instead, extract it and open the resulting `opossumWM` folder.
 
    ```sh
-   git clone --branch phase-5 https://github.com/home-angexlic/opossumWM.git
+   git clone --branch phase-6 https://github.com/home-angexlic/opossumWM.git
    cd opossumWM
    ```
 
@@ -41,7 +41,7 @@ Press **Super+Shift+Escape** to quit. If the parent desktop captures the shortcu
 
 ## Build the editable source with Meson
 
-The Arch recipe packages the bundled 0.5.0 source archive. Run these commands from the repository root to build local code changes.
+The Arch recipe packages the bundled 0.6.0 source archive. Run these commands from the repository root to build local code changes.
 
 ```sh
 sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libdrm foot
@@ -113,6 +113,10 @@ opossumwm --check-config --config /path/to/config.toml
 ```
 
 [Configuration guide](docs/configuration.md) · [Example TOML](examples/config.toml) · [Remaining features](docs/roadmap.md)
+
+## Performance
+
+The nested Arch benchmark recorded about 14 MiB of compositor PSS with 24 Foot windows and no output submissions during the four-second idle samples. Use `--frame-trace FILE` to capture frame and presentation timings. [Measurements and reproduction steps](docs/performance.md)
 
 ## Visual effects
 

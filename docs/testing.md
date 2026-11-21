@@ -68,6 +68,6 @@ dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
   timeout 100 ./tests/desktop-smoke.sh ./build/opossumwm
 ```
 
-Set `OPOSSUM_TEST_XWAYLAND=1` to test an installed XWayland server with XTerm. Set `OPOSSUM_TEST_PORTAL=1` to exercise ScreenCast and read a video frame from the PipeWire connection. The portal test additionally needs `python-gobject`, GStreamer with `gst-plugin-pipewire`, PipeWire, WirePlumber, and the portal packages. The test selects its one virtual output in its isolated portal configuration.
+Set `OPOSSUM_TEST_XWAYLAND=1` to test an installed XWayland server with XTerm. Set `OPOSSUM_TEST_PORTAL=1` to exercise ScreenCast and read the first video frame from the PipeWire connection. The portal test additionally needs `python-gobject`, GStreamer with `gst-plugin-pipewire`, PipeWire, WirePlumber, and the portal packages. The test selects its one virtual output in its isolated portal configuration. Use xdg-desktop-portal-wlr 0.9.0 or later. Set `OPOSSUM_TEST_PORTAL_BACKEND` to the absolute path of a locally built backend to test it inside the isolated D-Bus session.
 
 The desktop and original nested tests passed on Arch Linux with Pixman, including runs with AddressSanitizer and UndefinedBehaviorSanitizer. A disposable test account was also used to verify Swaylock's PAM unlock and return of application focus. The physical session and display-manager login still need hardware checks.

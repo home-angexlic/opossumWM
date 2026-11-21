@@ -449,6 +449,7 @@ wait_count "$log/config.log" 'Reloaded configuration' 1
 wait_for_frame '#ff0000' 217 230
 wait_for_frame '#203040' 30 345
 
+cp "$log/theme.toml" "$log/enabled-theme.toml"
 printf '\n[general]\ngaps_outer = -1\n' >>"$log/theme.toml"
 if "$wm" --check-config --config "$log/config.toml" >"$log/check-invalid.log" 2>&1; then
 	echo "Configuration validation accepted a negative gap" >&2
@@ -460,10 +461,26 @@ wait_log "$log/config.log" 'Configuration reload failed'
 capture_matches '#ff0000' 217 230
 xdotool key super+u
 wait_count "$log/bindings.log" '^custom key$' 2
+
+# A mapped floating window releases its shadow and border when effects are off.
+cat >"$log/theme.toml" <<'TOML'
+[theme]
+background = "#203040"
+[decoration]
+enabled = false
+shadows = false
+TOML
+kill -HUP "$wm_pid"
+wait_count "$log/config.log" 'Reloaded configuration' 2
+wait_for_frame '#203040' 217 230
+mv "$log/enabled-theme.toml" "$log/theme.toml"
+kill -HUP "$wm_pid"
+wait_count "$log/config.log" 'Reloaded configuration' 3
+wait_for_frame '#ff0000' 217 230
 xdotool key super+shift+Escape
 wait "$wm_pid"
 wm_pid=
-echo "PASS: TOML includes, validation, initial window rules, editable bindings and transactional live theme reload"
+echo "PASS: TOML includes, validation, initial window rules, bindings, and live removal and restoration of effects"
 
 WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested >"$log/disconnect.stdout" 2>"$log/disconnect.log" &
 wm_pid=$!

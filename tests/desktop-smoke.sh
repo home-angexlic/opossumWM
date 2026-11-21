@@ -102,6 +102,11 @@ if [[ ${OPOSSUM_TEST_PORTAL:-0} == 1 ]]; then
 	test -S "$XDG_RUNTIME_DIR/pipewire-0"
 	wireplumber >"$log/wireplumber.log" 2>&1 &
 	pids+=("$!")
+	if [[ -n ${OPOSSUM_TEST_PORTAL_BACKEND:-} ]]; then
+		"$OPOSSUM_TEST_PORTAL_BACKEND" >"$log/portal-backend.log" 2>&1 &
+		pids+=("$!")
+		gdbus wait --session --timeout 5 org.freedesktop.impl.portal.desktop.wlr
+	fi
 	python "$project/tests/portal-smoke.py" "$log/video.raw" &
 	portal_pid=$!
 	pids+=("$portal_pid")

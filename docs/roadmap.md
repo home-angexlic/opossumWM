@@ -24,4 +24,5 @@
 
 ## Phase 6
 
-- Profile idle CPU, RAM, frame pacing, and latency against repeatable workloads on physical GPUs. Test the low-effects and GPU presets under load.
+- Use the nested benchmark and frame tracing workflow to profile idle CPU, RAM, frame pacing, and latency on physical GPUs. Test the low-effects and GPU presets under load.
+- Investigate sustained PipeWire output sharing on Pixman and repeat full-session capture on physical GPUs and multiple monitors. Nested tests reproduced a capture disconnect with xdg-desktop-portal-wlr 0.8.4 and a later buffer stall on some runs with 0.9.0.

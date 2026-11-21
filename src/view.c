@@ -1097,9 +1097,6 @@ static bool create_view_scene(struct view *view, struct wlr_scene_tree *parent) 
 		return false;
 	}
 	set_shown(view, false);
-	if (!view->unmanaged) {
-		effects_window_init(&view->style, view->tree);
-	}
 	/* Snapshot the last buffer before the scene's unmap listener hides it. */
 	listen_for(&view->surface->events.unmap, &view->unmap, handle_unmap);
 	view->content = view->toplevel != NULL ? wlr_scene_xdg_surface_create(view->tree, view->toplevel->base) :

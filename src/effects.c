@@ -228,34 +228,24 @@ void effects_finish(struct server *server) {
 #endif
 }
 
-void effects_window_init(struct window_style *style, struct wlr_scene_tree *tree) {
-	const float clear[4] = {0};
-#ifdef OPOSSUMWM_SCENEFX
-	style->shadow = wlr_scene_shadow_create(tree, 0, 0, 0, 0, clear);
-	style->blur = wlr_scene_blur_create(tree, 0, 0);
-	style->border = wlr_scene_rect_create(tree, 0, 0, clear);
-	if (style->border != NULL) {
-		style->border->accepts_input = false;
-	}
-#else
+#ifndef OPOSSUMWM_SCENEFX
+static void create_shadow(struct window_style *style, struct wlr_scene_tree *tree) {
 	style->shadow = wlr_scene_tree_create(tree);
-	if (style->shadow != NULL) {
-		wlr_scene_node_set_enabled(&style->shadow->node, false);
-		for (size_t i = 0; i < 8; i++) {
-			style->shadow_parts[i] = wlr_scene_buffer_create(style->shadow, NULL);
-			if (style->shadow_parts[i] == NULL) {
-				wlr_scene_node_destroy(&style->shadow->node);
-				style->shadow = NULL;
-				break;
-			}
-			style->shadow_parts[i]->point_accepts_input = ignore_input;
+	if (style->shadow == NULL) {
+		return;
+	}
+	wlr_scene_node_lower_to_bottom(&style->shadow->node);
+	for (size_t i = 0; i < 8; i++) {
+		style->shadow_parts[i] = wlr_scene_buffer_create(style->shadow, NULL);
+		if (style->shadow_parts[i] == NULL) {
+			wlr_scene_node_destroy(&style->shadow->node);
+			style->shadow = NULL;
+			return;
 		}
+		style->shadow_parts[i]->point_accepts_input = ignore_input;
 	}
-	for (size_t i = 0; i < 4; i++) {
-		style->borders[i] = wlr_scene_rect_create(tree, 0, 0, clear);
-	}
-#endif
 }
+#endif
 
 #ifdef OPOSSUMWM_SCENEFX
 static int corner_radius(const struct effect_options *options, struct wlr_box size, bool framed) {
@@ -290,11 +280,22 @@ void effects_window_update(struct server *server, struct window_style *style,
 		color[i] = opacity_mix(options->inactive_border[i], options->active_border[i], focus) * color[3];
 	}
 	int border_size = options->decorations ? options->border_size : 0;
+	struct wlr_scene_tree *tree = content->node.parent;
 	bool bordered = framed && border_size > 0 && color[3] > 0;
 	int shadow_size = options->shadow_size;
 	bool shadowed = framed && floating && options->shadows && shadow_size > 0 && options->shadow_color[3] > 0;
 #ifdef OPOSSUMWM_SCENEFX
 	int radius = corner_radius(options, geometry, framed);
+	if (bordered && style->border == NULL) {
+		style->border = wlr_scene_rect_create(tree, 0, 0, color);
+		if (style->border != NULL) {
+			style->border->accepts_input = false;
+			wlr_scene_node_place_below(&style->border->node, &content->node);
+		}
+	} else if (border_size == 0 && style->border != NULL) {
+		wlr_scene_node_destroy(&style->border->node);
+		style->border = NULL;
+	}
 	if (style->border != NULL) {
 		wlr_scene_node_set_enabled(&style->border->node, bordered);
 		if (bordered) {
@@ -308,33 +309,47 @@ void effects_window_update(struct server *server, struct window_style *style,
 			});
 		}
 	}
-	if (style->shadow != NULL) {
-		wlr_scene_node_set_enabled(&style->shadow->node, shadowed);
-		if (shadowed) {
-			int spread = shadow_size + border_size;
-			wlr_scene_node_set_position(&style->shadow->node, -spread, -spread);
-			wlr_scene_shadow_set_size(style->shadow, width + spread * 2, height + spread * 2);
-			wlr_scene_shadow_set_corner_radius(style->shadow, radius + border_size);
-			wlr_scene_shadow_set_blur_sigma(style->shadow, shadow_size * options->shadow_softness);
-			float alpha = options->shadow_color[3] * life;
-			wlr_scene_shadow_set_color(style->shadow, (float[4]){
-				options->shadow_color[0] * alpha, options->shadow_color[1] * alpha,
-				options->shadow_color[2] * alpha, alpha});
-			wlr_scene_shadow_set_clipped_region(style->shadow, (struct clipped_region){
-				.area = {shadow_size, shadow_size, width + 2 * border_size, height + 2 * border_size},
-				.corners = corner_radii_all(radius + border_size),
-			});
+	if (shadowed && style->shadow == NULL) {
+		const float clear[4] = {0};
+		style->shadow = wlr_scene_shadow_create(tree, 0, 0, 0, 0, clear);
+		if (style->shadow != NULL) {
+			wlr_scene_node_lower_to_bottom(&style->shadow->node);
 		}
+	} else if (!shadowed && style->shadow != NULL) {
+		wlr_scene_node_destroy(&style->shadow->node);
+		style->shadow = NULL;
+	}
+	if (style->shadow != NULL) {
+		int spread = shadow_size + border_size;
+		wlr_scene_node_set_position(&style->shadow->node, -spread, -spread);
+		wlr_scene_shadow_set_size(style->shadow, width + spread * 2, height + spread * 2);
+		wlr_scene_shadow_set_corner_radius(style->shadow, radius + border_size);
+		wlr_scene_shadow_set_blur_sigma(style->shadow, shadow_size * options->shadow_softness);
+		float alpha = options->shadow_color[3] * life;
+		wlr_scene_shadow_set_color(style->shadow, (float[4]){
+			options->shadow_color[0] * alpha, options->shadow_color[1] * alpha,
+			options->shadow_color[2] * alpha, alpha});
+		wlr_scene_shadow_set_clipped_region(style->shadow, (struct clipped_region){
+			.area = {shadow_size, shadow_size, width + 2 * border_size, height + 2 * border_size},
+			.corners = corner_radii_all(radius + border_size),
+		});
+	}
+	bool blurred = framed && floating && options->blur && options->blur_strength > 0;
+	if (blurred && style->blur == NULL) {
+		style->blur = wlr_scene_blur_create(tree, 0, 0);
+		if (style->blur != NULL) {
+			struct wlr_scene_node *above = style->border != NULL ? &style->border->node : &content->node;
+			wlr_scene_node_place_below(&style->blur->node, above);
+		}
+	} else if (!blurred && style->blur != NULL) {
+		wlr_scene_node_destroy(&style->blur->node);
+		style->blur = NULL;
 	}
 	if (style->blur != NULL) {
-		bool blurred = framed && floating && options->blur && options->blur_strength > 0;
-		wlr_scene_node_set_enabled(&style->blur->node, blurred);
-		if (blurred) {
-			wlr_scene_blur_set_size(style->blur, width, height);
-			wlr_scene_blur_set_corner_radii(style->blur, corner_radii_all(radius));
-			wlr_scene_blur_set_alpha(style->blur, life);
-			wlr_scene_blur_set_strength(style->blur, options->blur_strength * life);
-		}
+		wlr_scene_blur_set_size(style->blur, width, height);
+		wlr_scene_blur_set_corner_radii(style->blur, corner_radii_all(radius));
+		wlr_scene_blur_set_alpha(style->blur, life);
+		wlr_scene_blur_set_strength(style->blur, options->blur_strength * life);
 	}
 #else
 	const struct wlr_box borders[4] = {
@@ -345,6 +360,17 @@ void effects_window_update(struct server *server, struct window_style *style,
 	};
 	for (size_t i = 0; i < 4; i++) {
 		struct wlr_scene_rect *border = style->borders[i];
+		if (bordered && border == NULL) {
+			border = wlr_scene_rect_create(tree, 0, 0, color);
+			style->borders[i] = border;
+			if (border != NULL) {
+				wlr_scene_node_place_below(&border->node, &content->node);
+			}
+		} else if (border_size == 0 && border != NULL) {
+			wlr_scene_node_destroy(&border->node);
+			style->borders[i] = NULL;
+			continue;
+		}
 		if (border == NULL) {
 			continue;
 		}
@@ -355,24 +381,27 @@ void effects_window_update(struct server *server, struct window_style *style,
 			wlr_scene_rect_set_color(border, color);
 		}
 	}
+	if (shadowed && style->shadow == NULL) {
+		create_shadow(style, tree);
+	} else if (!shadowed && style->shadow != NULL) {
+		wlr_scene_node_destroy(&style->shadow->node);
+		style->shadow = NULL;
+	}
 	if (style->shadow != NULL) {
-		wlr_scene_node_set_enabled(&style->shadow->node, shadowed);
-		if (shadowed) {
-			width += 2 * border_size;
-			height += 2 * border_size;
-			for (size_t i = 0; i < 8; i++) {
-				struct wlr_scene_buffer *part = style->shadow_parts[i];
-				int side_x = shadow_sides[i][0], side_y = shadow_sides[i][1];
-				int x = side_x < 0 ? -shadow_size : side_x > 0 ? width : 0;
-				int y = side_y < 0 ? -shadow_size : side_y > 0 ? height : 0;
-				if (part->buffer != server->shadow_textures[i]) {
-					wlr_scene_buffer_set_buffer(part, server->shadow_textures[i]);
-				}
-				wlr_scene_node_set_position(&part->node, x - border_size, y - border_size);
-				wlr_scene_buffer_set_dest_size(part, side_x == 0 ? width : shadow_size,
-					side_y == 0 ? height : shadow_size);
-				wlr_scene_buffer_set_opacity(part, options->shadow_color[3] * life);
+		width += 2 * border_size;
+		height += 2 * border_size;
+		for (size_t i = 0; i < 8; i++) {
+			struct wlr_scene_buffer *part = style->shadow_parts[i];
+			int side_x = shadow_sides[i][0], side_y = shadow_sides[i][1];
+			int x = side_x < 0 ? -shadow_size : side_x > 0 ? width : 0;
+			int y = side_y < 0 ? -shadow_size : side_y > 0 ? height : 0;
+			if (part->buffer != server->shadow_textures[i]) {
+				wlr_scene_buffer_set_buffer(part, server->shadow_textures[i]);
 			}
+			wlr_scene_node_set_position(&part->node, x - border_size, y - border_size);
+			wlr_scene_buffer_set_dest_size(part, side_x == 0 ? width : shadow_size,
+				side_y == 0 ? height : shadow_size);
+			wlr_scene_buffer_set_opacity(part, options->shadow_color[3] * life);
 		}
 	}
 #endif

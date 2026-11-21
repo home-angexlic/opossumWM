@@ -39,7 +39,6 @@ bool effects_configure(struct server *server, const struct effect_options *optio
 struct wlr_renderer *effects_create_renderer(struct wlr_backend *backend);
 bool effects_init(struct server *server);
 void effects_finish(struct server *server);
-void effects_window_init(struct window_style *style, struct wlr_scene_tree *tree);
 void effects_window_update(struct server *server, struct window_style *style,
 	struct wlr_scene_tree *content, struct wlr_box geometry, float life, float focus, float opacity,
 	bool framed, bool floating);
