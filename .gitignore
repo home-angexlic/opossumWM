@@ -1,0 +1,6 @@
+/build/
+/build-*/
+/packaging/arch/pkg/
+/packaging/arch/src/
+/packaging/arch/*.pkg.tar.*
+/packaging/arch/opossumwm-*.tar.gz

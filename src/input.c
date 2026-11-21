@@ -1,0 +1,457 @@
+/* SPDX-License-Identifier: MIT */
+#include <linux/input-event-codes.h>
+#include <stdlib.h>
+#include <time.h>
+#include <wlr/backend.h>
+#include <wlr/backend/wayland.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_input_device.h>
+#include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_xcursor_manager.h>
+#include <wlr/util/edges.h>
+#include <wlr/util/log.h>
+#include <xkbcommon/xkbcommon.h>
+#include "server.h"
+
+struct input_keyboard {
+	struct wl_list link;
+	struct server *server;
+	struct wlr_keyboard *device;
+	bool consumed[KEY_CNT];
+	struct wl_listener key;
+	struct wl_listener modifiers;
+	struct wl_listener destroy;
+};
+
+struct input_pointer {
+	struct wl_list link;
+	struct server *server;
+	struct wl_listener destroy;
+};
+
+void input_focus_surface(struct server *server, struct wlr_surface *surface) {
+	struct input_keyboard *keyboard = server->active_keyboard;
+	if (surface == NULL || keyboard == NULL) {
+		wlr_seat_keyboard_notify_clear_focus(server->seat);
+		return;
+	}
+
+	uint32_t keys[WLR_KEYBOARD_KEYS_CAP];
+	size_t count = 0;
+	for (size_t i = 0; i < keyboard->device->num_keycodes; ++i) {
+		uint32_t code = keyboard->device->keycodes[i];
+		if (code >= KEY_CNT || !keyboard->consumed[code]) {
+			keys[count++] = code;
+		}
+	}
+	wlr_seat_keyboard_notify_enter(server->seat, surface, keys, count, &keyboard->device->modifiers);
+}
+
+static void update_capabilities(struct server *server) {
+	uint32_t capabilities = 0;
+	if (!wl_list_empty(&server->keyboards)) {
+		capabilities |= WL_SEAT_CAPABILITY_KEYBOARD;
+	}
+	if (!wl_list_empty(&server->pointers)) {
+		capabilities |= WL_SEAT_CAPABILITY_POINTER;
+	}
+	wlr_seat_set_capabilities(server->seat, capabilities);
+}
+
+static void activate_keyboard(struct server *server, struct input_keyboard *keyboard) {
+	server->active_keyboard = keyboard;
+	wlr_seat_set_keyboard(server->seat, keyboard != NULL ? keyboard->device : NULL);
+}
+
+static void spawn_terminal(void) {
+	char *terminal = getenv("OPOSSUMWM_TERMINAL");
+	if (terminal == NULL || *terminal == '\0') {
+		terminal = "foot";
+	}
+	char *const command[] = {terminal, NULL};
+	server_spawn(command);
+}
+
+static bool run_binding(struct input_keyboard *keyboard, uint32_t code) {
+	uint32_t modifiers = wlr_keyboard_get_modifiers(keyboard->device);
+	modifiers &= ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
+	if (modifiers != WLR_MODIFIER_LOGO &&
+			modifiers != (WLR_MODIFIER_LOGO | WLR_MODIFIER_SHIFT) &&
+			modifiers != (WLR_MODIFIER_LOGO | WLR_MODIFIER_CTRL)) {
+		return false;
+	}
+	xkb_keysym_t symbol = xkb_keysym_to_lower(
+		xkb_state_key_get_one_sym(keyboard->device->xkb_state, code + 8));
+	struct server *server = keyboard->server;
+	bool shift = (modifiers & WLR_MODIFIER_SHIFT) != 0;
+	bool control = (modifiers & WLR_MODIFIER_CTRL) != 0;
+
+	/* Mark a shortcut before an action can send a keyboard enter event. */
+	keyboard->consumed[code] = true;
+	if (!control && code >= KEY_1 && code <= KEY_9) {
+		if (shift) {
+			view_send_to_workspace(server, code - KEY_1);
+		} else {
+			view_switch_workspace(server, code - KEY_1);
+		}
+		return true;
+	}
+	switch (symbol) {
+	case XKB_KEY_Left: view_direction(server, -1, 0, shift, control); return true;
+	case XKB_KEY_Right: view_direction(server, 1, 0, shift, control); return true;
+	case XKB_KEY_Up: view_direction(server, 0, -1, shift, control); return true;
+	case XKB_KEY_Down: view_direction(server, 0, 1, shift, control); return true;
+	default: break;
+	}
+
+	if (shift && symbol == XKB_KEY_Escape) {
+		wl_display_terminate(server->display);
+		return true;
+	}
+	if (shift && symbol == XKB_KEY_s) {
+		view_store_scratchpad(server);
+		return true;
+	}
+	if (!shift && !control) {
+		switch (symbol) {
+		case XKB_KEY_Return: spawn_terminal(); return true;
+		case XKB_KEY_Tab: view_focus_next(server); return true;
+		case XKB_KEY_q: view_close_focused(server); return true;
+		case XKB_KEY_space: view_cycle_layout(server); return true;
+		case XKB_KEY_v: view_toggle_floating(server); return true;
+		case XKB_KEY_f: view_toggle_fullscreen(server); return true;
+		case XKB_KEY_m: view_toggle_maximized(server); return true;
+		case XKB_KEY_s: view_toggle_scratchpad(server); return true;
+		default: break;
+		}
+	}
+	keyboard->consumed[code] = false;
+	return false;
+}
+
+static void handle_key(struct wl_listener *listener, void *data) {
+	struct input_keyboard *keyboard = wl_container_of(listener, keyboard, key);
+	struct wlr_keyboard_key_event *event = data;
+	struct server *server = keyboard->server;
+	activate_keyboard(server, keyboard);
+	if (event->keycode < KEY_CNT) {
+		if (keyboard->consumed[event->keycode]) {
+			if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED) {
+				keyboard->consumed[event->keycode] = false;
+			}
+			return;
+		}
+		if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED && run_binding(keyboard, event->keycode)) {
+			return;
+		}
+	}
+	wlr_seat_keyboard_notify_key(server->seat, event->time_msec, event->keycode, event->state);
+}
+
+static void handle_modifiers(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct input_keyboard *keyboard = wl_container_of(listener, keyboard, modifiers);
+	activate_keyboard(keyboard->server, keyboard);
+	wlr_seat_keyboard_notify_modifiers(keyboard->server->seat, &keyboard->device->modifiers);
+}
+
+static void handle_keyboard_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct input_keyboard *keyboard = wl_container_of(listener, keyboard, destroy);
+	struct server *server = keyboard->server;
+	wl_list_remove(&keyboard->link);
+	wl_list_remove(&keyboard->key.link);
+	wl_list_remove(&keyboard->modifiers.link);
+	wl_list_remove(&keyboard->destroy.link);
+	if (server->active_keyboard == keyboard) {
+		struct input_keyboard *replacement = NULL;
+		if (!wl_list_empty(&server->keyboards)) {
+			replacement = wl_container_of(server->keyboards.next, replacement, link);
+		} else {
+			input_focus_surface(server, NULL);
+		}
+		activate_keyboard(server, replacement);
+	}
+	free(keyboard);
+	update_capabilities(server);
+}
+
+static void add_keyboard(struct server *server, struct wlr_input_device *device) {
+	struct input_keyboard *keyboard = calloc(1, sizeof(*keyboard));
+	if (keyboard == NULL) {
+		wlr_log_errno(WLR_ERROR, "Could not allocate keyboard state for %s", device->name);
+		return;
+	}
+	keyboard->server = server;
+	keyboard->device = wlr_keyboard_from_input_device(device);
+	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	struct xkb_keymap *keymap = context == NULL ? NULL :
+		xkb_keymap_new_from_names(context, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
+	bool configured = keymap != NULL && wlr_keyboard_set_keymap(keyboard->device, keymap);
+	xkb_keymap_unref(keymap);
+	xkb_context_unref(context);
+	if (!configured) {
+		wlr_log(WLR_ERROR, "Could not apply the XKB keymap to %s", device->name);
+		free(keyboard);
+		return;
+	}
+	wlr_keyboard_set_repeat_info(keyboard->device, 25, 600);
+	listen_for(&keyboard->device->events.key, &keyboard->key, handle_key);
+	listen_for(&keyboard->device->events.modifiers, &keyboard->modifiers, handle_modifiers);
+	listen_for(&device->events.destroy, &keyboard->destroy, handle_keyboard_destroy);
+	wl_list_insert(&server->keyboards, &keyboard->link);
+	if (server->active_keyboard == NULL) {
+		activate_keyboard(server, keyboard);
+		update_capabilities(server);
+		view_focus(server, server->focused_view);
+	}
+}
+
+static void handle_pointer_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct input_pointer *pointer = wl_container_of(listener, pointer, destroy);
+	struct server *server = pointer->server;
+	wl_list_remove(&pointer->link);
+	wl_list_remove(&pointer->destroy.link);
+	free(pointer);
+	update_capabilities(server);
+	if (wl_list_empty(&server->pointers)) {
+		wlr_seat_pointer_notify_clear_focus(server->seat);
+	}
+}
+
+static void add_pointer(struct server *server, struct wlr_input_device *device) {
+	struct input_pointer *pointer = calloc(1, sizeof(*pointer));
+	if (pointer == NULL) {
+		wlr_log_errno(WLR_ERROR, "Could not allocate pointer state for %s", device->name);
+		return;
+	}
+	pointer->server = server;
+	wlr_cursor_attach_input_device(server->cursor, device);
+	listen_for(&device->events.destroy, &pointer->destroy, handle_pointer_destroy);
+	wl_list_insert(&server->pointers, &pointer->link);
+	update_capabilities(server);
+}
+
+static void handle_new_input(struct wl_listener *listener, void *data) {
+	struct server *server = wl_container_of(listener, server, new_input);
+	struct wlr_input_device *device = data;
+	switch (device->type) {
+	case WLR_INPUT_DEVICE_KEYBOARD: add_keyboard(server, device); break;
+	case WLR_INPUT_DEVICE_POINTER: add_pointer(server, device); break;
+	default: break;
+	}
+}
+
+static void route_pointer(struct server *server, uint32_t time) {
+	if (server->stopping || wl_list_empty(&server->pointers)) {
+		return;
+	}
+	if (server->drag_view != NULL) {
+		view_drag_motion(server);
+		return;
+	}
+	double x = server->cursor->x, y = server->cursor->y;
+	if (server->pointer_view != NULL && !wlr_seat_pointer_has_grab(server->seat)) {
+		struct wlr_surface *grabbed = server->seat->pointer_state.focused_surface;
+		if (grabbed != NULL && grabbed->mapped) {
+			wlr_seat_pointer_notify_motion(server->seat, time,
+				x - server->pointer_origin_x, y - server->pointer_origin_y);
+			return;
+		}
+		input_cancel_pointer_grab(server);
+	}
+	if (server->seat->pointer_state.button_count > 0 &&
+			!wlr_seat_pointer_has_grab(server->seat)) {
+		return;
+	}
+
+	struct wlr_surface *surface = NULL;
+	double sx, sy;
+	view_at(server, x, y, &surface, &sx, &sy);
+	if (surface == NULL) {
+		wlr_seat_pointer_notify_clear_focus(server->seat);
+	} else {
+		wlr_seat_pointer_notify_enter(server->seat, surface, sx, sy);
+		wlr_seat_pointer_notify_motion(server->seat, time, sx, sy);
+	}
+}
+
+void input_cancel_pointer_grab(struct server *server) {
+	server->pointer_view = NULL;
+	wlr_seat_pointer_notify_clear_focus(server->seat);
+}
+
+static void refresh_pointer(void *data) {
+	struct server *server = data;
+	server->pointer_refresh = NULL;
+	struct timespec now;
+	if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+		uint32_t time = (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000);
+		route_pointer(server, time);
+		wlr_seat_pointer_notify_frame(server->seat);
+	}
+}
+
+void input_refresh_pointer(struct server *server) {
+	if (!server->stopping && server->pointer_refresh == NULL &&
+			!wl_list_empty(&server->pointers)) {
+		/* Scene buffers from a map event are visible after the commit finishes. */
+		server->pointer_refresh = wl_event_loop_add_idle(
+			wl_display_get_event_loop(server->display), refresh_pointer, server);
+		if (server->pointer_refresh == NULL) {
+			wlr_log_errno(WLR_ERROR, "Could not schedule a pointer focus update");
+		}
+	}
+}
+
+static void handle_motion(struct wl_listener *listener, void *data) {
+	struct server *server = wl_container_of(listener, server, motion);
+	struct wlr_pointer_motion_event *event = data;
+	/* The nested backend supplies absolute motion for the same host movement. */
+	if (wlr_input_device_is_wl(&event->pointer->base)) {
+		return;
+	}
+	wlr_cursor_move(server->cursor, &event->pointer->base, event->delta_x, event->delta_y);
+	route_pointer(server, event->time_msec);
+}
+
+static void handle_absolute_motion(struct wl_listener *listener, void *data) {
+	struct server *server = wl_container_of(listener, server, motion_absolute);
+	struct wlr_pointer_motion_absolute_event *event = data;
+	wlr_cursor_warp_absolute(server->cursor, &event->pointer->base, event->x, event->y);
+	route_pointer(server, event->time_msec);
+}
+
+static void handle_button(struct wl_listener *listener, void *data) {
+	struct server *server = wl_container_of(listener, server, button);
+	struct wlr_pointer_button_event *event = data;
+	struct wlr_seat_pointer_state *pointer = &server->seat->pointer_state;
+
+	if (server->blocked_button != 0) {
+		if (event->button == server->blocked_button && event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
+			server->blocked_button = 0;
+			view_end_drag(server, true);
+			route_pointer(server, event->time_msec);
+		}
+		return;
+	}
+
+	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED &&
+			pointer->button_count == 0 && !wlr_seat_pointer_has_grab(server->seat)) {
+		struct wlr_surface *surface = NULL;
+		double sx, sy;
+		struct view *view = view_at(server, server->cursor->x, server->cursor->y, &surface, &sx, &sy);
+		if (view != NULL && surface != NULL) {
+			struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(server->seat);
+			bool super = keyboard != NULL &&
+				(wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_LOGO) != 0;
+			if (super && (event->button == BTN_LEFT || event->button == BTN_RIGHT) &&
+					view_start_drag(view, event->button == BTN_LEFT ? 0 : WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM)) {
+				server->blocked_button = event->button;
+				wlr_seat_pointer_notify_clear_focus(server->seat);
+				return;
+			}
+			wlr_seat_pointer_notify_enter(server->seat, surface, sx, sy);
+			view_focus(server, view);
+			server->pointer_origin_x = server->cursor->x - sx;
+			server->pointer_origin_y = server->cursor->y - sy;
+			server->pointer_view = view;
+		} else {
+			wlr_seat_pointer_notify_clear_focus(server->seat);
+		}
+	}
+	wlr_seat_pointer_notify_button(server->seat, event->time_msec, event->button, event->state);
+	if (event->state == WL_POINTER_BUTTON_STATE_RELEASED && pointer->button_count == 0) {
+		wlr_seat_pointer_notify_frame(server->seat);
+		server->pointer_view = NULL;
+		view_end_drag(server, true);
+		route_pointer(server, event->time_msec);
+	}
+}
+
+static void handle_axis(struct wl_listener *listener, void *data) {
+	struct server *server = wl_container_of(listener, server, axis);
+	struct wlr_pointer_axis_event *event = data;
+	wlr_seat_pointer_notify_axis(server->seat, event->time_msec, event->orientation,
+		event->delta, event->delta_discrete, event->source, event->relative_direction);
+}
+
+static void handle_frame(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct server *server = wl_container_of(listener, server, pointer_frame);
+	wlr_seat_pointer_notify_frame(server->seat);
+}
+
+static void handle_pointer_focus(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct server *server = wl_container_of(listener, server, pointer_focus);
+	server->pointer_view = NULL;
+	wlr_cursor_set_xcursor(server->cursor, server->cursor_theme, "default");
+}
+
+static void handle_request_cursor(struct wl_listener *listener, void *data) {
+	struct server *server = wl_container_of(listener, server, request_cursor);
+	struct wlr_seat_pointer_request_set_cursor_event *event = data;
+	if (server->seat->pointer_state.focused_client == event->seat_client &&
+			wlr_seat_client_validate_event_serial(event->seat_client, event->serial)) {
+		wlr_cursor_set_surface(server->cursor, event->surface, event->hotspot_x, event->hotspot_y);
+	}
+}
+
+static void handle_request_selection(struct wl_listener *listener, void *data) {
+	struct server *server = wl_container_of(listener, server, request_selection);
+	struct wlr_seat_request_set_selection_event *event = data;
+	wlr_seat_set_selection(server->seat, event->source, event->serial);
+}
+
+bool input_init(struct server *server) {
+	wl_list_init(&server->keyboards);
+	wl_list_init(&server->pointers);
+	server->seat = wlr_seat_create(server->display, "seat0");
+	server->cursor = wlr_cursor_create();
+	server->cursor_theme = wlr_xcursor_manager_create(NULL, 24);
+	if (server->seat == NULL || server->cursor == NULL || server->cursor_theme == NULL) {
+		wlr_log(WLR_ERROR, "Could not create the input seat and cursor");
+		return false;
+	}
+	wlr_cursor_attach_output_layout(server->cursor, server->output_layout);
+	wlr_cursor_set_xcursor(server->cursor, server->cursor_theme, "default");
+
+	listen_for(&server->cursor->events.motion, &server->motion, handle_motion);
+	listen_for(&server->cursor->events.motion_absolute, &server->motion_absolute, handle_absolute_motion);
+	listen_for(&server->cursor->events.button, &server->button, handle_button);
+	listen_for(&server->cursor->events.axis, &server->axis, handle_axis);
+	listen_for(&server->cursor->events.frame, &server->pointer_frame, handle_frame);
+	listen_for(&server->seat->pointer_state.events.focus_change, &server->pointer_focus, handle_pointer_focus);
+	listen_for(&server->seat->events.request_set_cursor, &server->request_cursor, handle_request_cursor);
+	listen_for(&server->seat->events.request_set_selection, &server->request_selection, handle_request_selection);
+	listen_for(&server->backend->events.new_input, &server->new_input, handle_new_input);
+	return true;
+}
+
+void input_finish(struct server *server) {
+	if (server->pointer_refresh != NULL) {
+		wl_event_source_remove(server->pointer_refresh);
+	}
+	if (server->motion.notify != NULL) {
+		wl_list_remove(&server->motion.link);
+		wl_list_remove(&server->motion_absolute.link);
+		wl_list_remove(&server->button.link);
+		wl_list_remove(&server->axis.link);
+		wl_list_remove(&server->pointer_frame.link);
+		wl_list_remove(&server->pointer_focus.link);
+		wl_list_remove(&server->request_cursor.link);
+		wl_list_remove(&server->request_selection.link);
+	}
+	if (server->cursor != NULL) {
+		wlr_cursor_destroy(server->cursor);
+	}
+	if (server->cursor_theme != NULL) {
+		wlr_xcursor_manager_destroy(server->cursor_theme);
+	}
+}
