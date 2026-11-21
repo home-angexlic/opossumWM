@@ -10,6 +10,7 @@ log=$(mktemp -d "${TMPDIR:-/tmp}/opossumwm-test.XXXXXXXX")
 runtime="$log/runtime"
 mkdir -m 700 "$runtime"
 export XDG_RUNTIME_DIR="$runtime" OPOSSUM_QA="$log"
+export XDG_CONFIG_HOME="$log/config"
 unset WAYLAND_SOCKET
 host_pid=
 wm_pid=
@@ -71,6 +72,8 @@ env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET "$wm" >"$log/missing-parent.stdout" 2>"
 grep -q 'needs a parent Wayland session' "$log/missing-parent.log"
 "$wm" --nested --tty >"$log/bad-args.log" 2>&1 && exit 1
 grep -q '^Usage:' "$log/bad-args.log"
+env -u WAYLAND_DISPLAY -u DISPLAY "$wm" --check-config >"$log/check-default.log"
+test ! -e "$XDG_CONFIG_HOME"
 weston -B x11 --renderer=pixman --shell=kiosk-shell.so --width=1100 --height=740 \
 	--idle-time=0 --no-config --socket=opossum-qahost --log="$log/weston.log" \
 	>"$log/weston.stdout" 2>&1 &
@@ -97,6 +100,7 @@ WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested --verbose --startup "$run
 wm_pid=$!
 wait_log "$log/opossum.stdout" '^WAYLAND_DISPLAY='
 wait_log "$log/opossum.log" 'Mapped proof.first'
+cmp "$(dirname -- "$0")/../examples/config.toml" "$XDG_CONFIG_HOME/opossumwm/config.toml"
 socket=$(sed -n 's/^WAYLAND_DISPLAY=//p' "$log/opossum.stdout")
 test "$socket" != "$WAYLAND_DISPLAY"
 test -S "$runtime/$socket"
@@ -311,7 +315,9 @@ sample = rgb(x, y)
 def is_border(color):
     return color[0] > 100 and color[1] > 130 and color[2] > 210
 
-if mode == "fade":
+if mode == "fade-from-white":
+    matches = all(lo + 2 < value < 253 for lo, value in zip(background, sample))
+elif mode == "fade":
     matches = all(lo + 2 < value < hi - 2 for lo, value, hi in zip(background, sample, target))
 elif mode == "solid":
     matches = sample == target
@@ -322,6 +328,8 @@ elif mode == "moving-border":
 elif mode == "floating-shadow":
     positions = [px for px in range(260, 340) if is_border(rgb(px, y))]
     matches = bool(positions) and rgb(positions[0] - 4, y)[2] < background[2] - 2
+elif mode.startswith("#"):
+    matches = "#" + "".join(f"{value:02x}" for value in sample) == mode
 else:
     matches = False
 sys.exit(0 if matches else 1)
@@ -333,15 +341,24 @@ wait_for_frame() {
 		if capture_matches "$@"; then return 0; fi
 		sleep 0.035
 	done
-	echo "Could not observe $1 on the nested output" >&2
+	echo "Could not observe $1 at ($2, $3) on the nested output" >&2
 	return 1
 }
 
 rm -f "$log/alpha.input" "$log/alpha.log"
-WAYLAND_DEBUG=client WLR_RENDERER=pixman "$wm" --nested --verbose 	--animation-ms 1600 --animation-curve linear --startup "$runtime/first" 	>"$log/effects.stdout" 2>"$log/effects.log" &
+cat >"$log/effects.toml" <<'TOML'
+[animations]
+duration_ms = 1600
+easing = "linear"
+[animations.window_open]
+style = "fade"
+TOML
+WAYLAND_DEBUG=client WLR_RENDERER=pixman "$wm" --nested --verbose \
+	--config "$log/effects.toml" --startup "$runtime/first" >"$log/effects.stdout" 2>"$log/effects.log" &
 wm_pid=$!
 wait_log "$log/effects.log" 'Mapped proof.first'
-wait_for_frame fade 300 345
+# The opening override fades in place, including pixels next to the top gap.
+wait_for_frame fade-from-white 300 10
 xdotool windowfocus "$host_window"
 xdotool mousemove --window "$host_window" 425 245
 xdotool type --clearmodifiers during-animation
@@ -374,6 +391,79 @@ xdotool key super+shift+Escape
 wait "$wm_pid"
 wm_pid=
 echo "PASS: animation pixels, responsive typing, workspace slide, resize, floating shadow, close fade and idle frame scheduling"
+
+cat >"$log/config.toml" <<'TOML'
+include = ["theme.toml", "rules.toml"]
+[animations]
+enabled = false
+[keys]
+"Super+U" = 'exec:printf "custom key\n" >>"$OPOSSUM_QA/bindings.log"'
+[mouse]
+"Alt+middle" = 'exec:printf "custom button\n" >>"$OPOSSUM_QA/bindings.log"'
+TOML
+cat >"$log/rules.toml" <<'TOML'
+[[rules]]
+app_id = "proof.*"
+workspace = 2
+width = 500
+height = 310
+x = 220
+y = 170
+TOML
+cat >"$log/theme.toml" <<'TOML'
+[theme]
+background = "#102030"
+accent = [0.0, 1.0, 0.0, 1.0]
+[decoration]
+border_size = 4
+TOML
+env -u WAYLAND_DISPLAY -u DISPLAY "$wm" --check-config --config "$log/config.toml"
+test ! -e "$log/bindings.log"
+rm -f "$log/alpha.log"
+WLR_RENDERER=pixman "$wm" --nested --verbose --config "$log/config.toml" --startup "$runtime/first" \
+	>"$log/config.stdout" 2>"$log/config.log" &
+wm_pid=$!
+wait_log "$log/config.log" 'Mapped proof.first'
+wait_for_frame '#102030' 300 345
+xdotool windowfocus "$host_window"
+xdotool key super+2
+wait_log "$log/alpha.log" "$configure\(500, 310,"
+wait_log "$log/alpha.log" "$enter"
+wait_for_frame '#00ff00' 217 230
+xdotool key super+u
+wait_log "$log/bindings.log" '^custom key$'
+xdotool mousemove --window "$host_window" 330 260
+xdotool keydown Alt_L click 2 keyup Alt_L
+wait_log "$log/bindings.log" '^custom button$'
+
+cat >"$log/new-theme.toml" <<'TOML'
+[theme]
+background = "#203040"
+accent = "#FF0000FF"
+[decoration]
+border_size = 4
+TOML
+mv "$log/new-theme.toml" "$log/theme.toml"
+kill -HUP "$wm_pid"
+wait_count "$log/config.log" 'Reloaded configuration' 1
+wait_for_frame '#ff0000' 217 230
+wait_for_frame '#203040' 30 345
+
+printf '\n[general]\ngaps_outer = -1\n' >>"$log/theme.toml"
+if "$wm" --check-config --config "$log/config.toml" >"$log/check-invalid.log" 2>&1; then
+	echo "Configuration validation accepted a negative gap" >&2
+	exit 1
+fi
+wait_log "$log/check-invalid.log" 'theme.toml:[0-9]+: gaps_outer:'
+xdotool key super+shift+r
+wait_log "$log/config.log" 'Configuration reload failed'
+capture_matches '#ff0000' 217 230
+xdotool key super+u
+wait_count "$log/bindings.log" '^custom key$' 2
+xdotool key super+shift+Escape
+wait "$wm_pid"
+wm_pid=
+echo "PASS: TOML includes, validation, initial window rules, editable bindings and transactional live theme reload"
 
 WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested >"$log/disconnect.stdout" 2>"$log/disconnect.log" &
 wm_pid=$!

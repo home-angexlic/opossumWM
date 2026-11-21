@@ -11,10 +11,12 @@ struct wlr_renderer;
 struct wlr_scene_tree;
 
 struct effect_options {
-	unsigned int milliseconds;
-	enum animation_curve curve;
-	bool slide, decorations, shadows, blur;
-	float inactive_opacity, blur_strength;
+	struct animation_settings animations[ANIM_EVENT_COUNT];
+	bool decorations, shadows, blur, background_enabled;
+	int border_size, rounding, shadow_size;
+	float active_opacity, inactive_opacity, shadow_softness;
+	float blur_strength, blur_noise, blur_brightness, blur_saturation;
+	float active_border[4], inactive_border[4], background[4], shadow_color[4];
 	int blur_radius, blur_passes;
 };
 
@@ -32,18 +34,20 @@ struct window_style {
 };
 
 struct effect_options effects_default_options(void);
+bool effects_use_clip(const struct effect_options *options);
+bool effects_configure(struct server *server, const struct effect_options *options);
 struct wlr_renderer *effects_create_renderer(struct wlr_backend *backend);
 bool effects_init(struct server *server);
 void effects_finish(struct server *server);
-void effects_window_init(struct server *server, struct window_style *style,
-	struct wlr_scene_tree *tree);
-void effects_window_update(const struct effect_options *options, struct window_style *style,
-	struct wlr_scene_tree *content, struct wlr_box geometry, float life, float focus,
+void effects_window_init(struct window_style *style, struct wlr_scene_tree *tree);
+void effects_window_update(struct server *server, struct window_style *style,
+	struct wlr_scene_tree *content, struct wlr_box geometry, float life, float focus, float opacity,
 	bool framed, bool floating);
 void effects_window_buffers(const struct effect_options *options, struct wlr_scene_tree *content,
-	struct wlr_box geometry, float life, float focus, bool framed, bool floating);
+	struct wlr_box geometry, float life, float focus, float opacity, bool framed, bool floating);
 void effects_snapshot(struct server *server, struct wlr_output *output,
-	struct wlr_scene_tree *content, struct appearance from, int dx, int dy);
+	struct wlr_scene_tree *content, struct appearance from, int dx, int dy,
+	enum animation_event event);
 bool effects_frame(struct server *server, struct wlr_output *output, uint64_t now);
 void effects_clear_snapshots(struct server *server, struct wlr_output *output);
 void effects_schedule(struct wlr_output *output);

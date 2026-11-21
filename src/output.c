@@ -20,6 +20,18 @@ struct output {
 	struct wl_listener destroy;
 };
 
+static void update_background(struct output *output) {
+	if (output->background == NULL) {
+		return;
+	}
+	const struct effect_options *options = &output->server->config.effects;
+	const float *color = options->background;
+	wlr_scene_rect_set_color(output->background, (float[4]){
+		color[0] * color[3], color[1] * color[3], color[2] * color[3], color[3],
+	});
+	wlr_scene_node_set_enabled(&output->background->node, options->background_enabled);
+}
+
 static void handle_frame(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct output *output = wl_container_of(listener, output, frame);
@@ -74,21 +86,79 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	}
 }
 
-static bool set_enabled(struct wlr_output *device, bool enabled) {
+static struct wlr_output_mode *configured_mode(struct wlr_output *device,
+		const struct output_rule *rule) {
+	struct wlr_output_mode *mode, *best = NULL;
+	wl_list_for_each(mode, &device->modes, link) {
+		if (mode->width == rule->width && mode->height == rule->height &&
+				(rule->refresh_mhz == 0 || mode->refresh == rule->refresh_mhz) &&
+				(best == NULL || mode->refresh > best->refresh)) {
+			best = mode;
+		}
+	}
+	return best;
+}
+
+static bool set_enabled(struct wlr_output *device, bool enabled, const struct output_rule *rule) {
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	wlr_output_state_set_enabled(&state, enabled);
 	struct wlr_output_mode *mode = enabled ? wlr_output_preferred_mode(device) : NULL;
-	if (mode != NULL) {
+	bool custom = enabled && wlr_output_is_wl(device);
+	if (enabled && rule != NULL && rule->width != 0 && !custom) {
+		struct wlr_output_mode *selected = configured_mode(device, rule);
+		if (selected != NULL) {
+			mode = selected;
+		} else {
+			wlr_log(WLR_ERROR, "%s does not advertise the configured mode. Using its preferred mode.",
+				device->name);
+		}
+	}
+	if (custom) {
+		/* A nested output can start at the requested size. The parent controls timing. */
+		int width = rule != NULL && rule->width != 0 ? rule->width : 800;
+		int height = rule != NULL && rule->height != 0 ? rule->height : 560;
+		wlr_output_state_set_custom_mode(&state, width, height, 0);
+	} else if (mode != NULL) {
 		wlr_output_state_set_mode(&state, mode);
-	} else if (enabled && wlr_output_is_wl(device)) {
-		/* wlroots uses our first buffer for the initial parent configure. A
-		 * modest starting size fits common tiled and kiosk host outputs. */
-		wlr_output_state_set_custom_mode(&state, 800, 560, 0);
+	}
+	if (enabled && rule != NULL && rule->scale != 0) {
+		wlr_output_state_set_scale(&state, rule->scale);
 	}
 	bool committed = wlr_output_commit_state(device, &state);
 	wlr_output_state_finish(&state);
 	return committed;
+}
+
+static struct wlr_output_layout_output *place_output(struct server *server,
+		struct wlr_output *device, const struct output_rule *rule) {
+	if (rule != NULL && rule->positioned) {
+		return wlr_output_layout_add(server->output_layout, device, rule->x, rule->y);
+	}
+	return wlr_output_layout_add_auto(server->output_layout, device);
+}
+
+void output_update_config(struct server *server, const struct config *previous) {
+	struct output *output;
+	wl_list_for_each(output, &server->outputs, link) {
+		const char *name = output->device->name;
+		const struct output_rule *before = config_output(previous, name);
+		const struct output_rule *after = config_output(&server->config, name);
+		bool old_positioned = before != NULL && before->positioned;
+		bool new_positioned = after != NULL && after->positioned;
+		if (old_positioned != new_positioned || (new_positioned &&
+				(before->x != after->x || before->y != after->y))) {
+			place_output(server, output->device, after);
+		}
+		struct output_rule empty = {0};
+		before = before != NULL ? before : &empty;
+		after = after != NULL ? after : &empty;
+		if (before->width != after->width || before->height != after->height ||
+				before->refresh_mhz != after->refresh_mhz || before->scale != after->scale) {
+			wlr_log(WLR_INFO, "New mode and scale settings for %s will apply when it is reopened", name);
+		}
+		update_background(output);
+	}
 }
 
 static void handle_new_output(struct wl_listener *listener, void *data) {
@@ -106,8 +176,14 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
 		wlr_wl_output_set_title(device, "opossumWM");
 		wlr_wl_output_set_app_id(device, "opossumwm");
 	}
-	if (!wlr_output_init_render(device, server->allocator, server->renderer) ||
-			!set_enabled(device, true)) {
+	if (!wlr_output_init_render(device, server->allocator, server->renderer)) {
+		wlr_log(WLR_ERROR, "Could not initialize rendering on %s", device->name);
+		free(output);
+		return;
+	}
+	const struct output_rule *rule = config_output(&server->config, device->name);
+	if (!set_enabled(device, true, rule) &&
+			(rule == NULL || !set_enabled(device, true, NULL))) {
 		wlr_log(WLR_ERROR, "Could not enable output %s", device->name);
 		free(output);
 		return;
@@ -115,25 +191,24 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
 
 	output->scene_output = wlr_scene_output_create(server->scene, device);
 	struct wlr_output_layout_output *layout_output = output->scene_output == NULL ?
-		NULL : wlr_output_layout_add_auto(server->output_layout, device);
+		NULL : place_output(server, device, rule);
 	if (layout_output == NULL) {
 		wlr_log(WLR_ERROR, "Could not add output %s to the scene", device->name);
 		if (output->scene_output != NULL) {
 			wlr_scene_output_destroy(output->scene_output);
 		}
-		if (!set_enabled(device, false)) {
+		if (!set_enabled(device, false, NULL)) {
 			wlr_log(WLR_ERROR, "Could not disable output %s after setup failed", device->name);
 		}
 		free(output);
 		return;
 	}
 	wlr_scene_output_layout_add_output(server->scene_layout, layout_output, output->scene_output);
-	if (server->effects.decorations) {
-		const float background[4] = {0.055f, 0.074f, 0.105f, 1};
-		output->background = wlr_scene_rect_create(&server->scene->tree, 0, 0, background);
-		if (output->background != NULL) {
-			wlr_scene_node_lower_to_bottom(&output->background->node);
-		}
+	const float transparent[4] = {0};
+	output->background = wlr_scene_rect_create(&server->scene->tree, 0, 0, transparent);
+	if (output->background != NULL) {
+		wlr_scene_node_lower_to_bottom(&output->background->node);
+		update_background(output);
 	}
 	wl_list_insert(&server->outputs, &output->link);
 	listen_for(&device->events.frame, &output->frame, handle_frame);

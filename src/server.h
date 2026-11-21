@@ -5,15 +5,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <wayland-server-core.h>
-#include "layout.h"
-#include "effects.h"
+#include "config.h"
 
 struct input_keyboard;
 struct wlr_surface;
 struct view;
 struct wlr_output;
-
-enum { WORKSPACE_COUNT = 9 };
 
 struct workspace {
 	struct view *focused;
@@ -33,9 +30,13 @@ struct server {
 	size_t ghost_count, ghost_pixels;
 #ifndef OPOSSUMWM_SCENEFX
 	struct wlr_buffer *shadow_textures[8];
+	float shadow_rgb[3], shadow_softness;
 #endif
-	struct effect_options effects;
-	int workspace_slide;
+	struct config config;
+	struct effect_overrides effect_overrides;
+	const char *config_path;
+	bool config_optional;
+	int workspace_slide_x, workspace_slide_y;
 	struct wlr_scene_output_layout *scene_layout;
 	struct wlr_seat *seat;
 	struct wlr_cursor *cursor;
@@ -92,7 +93,10 @@ static inline void listen_for(struct wl_signal *signal,
 }
 
 bool server_spawn(char *const argv[]);
+bool server_shell(const char *command);
+void server_reload_config(struct server *server);
 bool output_init(struct server *server);
+void output_update_config(struct server *server, const struct config *previous);
 void output_finish(struct server *server);
 bool input_init(struct server *server);
 void input_finish(struct server *server);
@@ -100,6 +104,7 @@ void input_focus_surface(struct server *server, struct wlr_surface *surface);
 void input_refresh_pointer(struct server *server);
 void input_cancel_pointer_grab(struct server *server);
 bool view_init(struct server *server);
+void view_update_config(struct server *server, const struct config *previous);
 void view_finish(struct server *server);
 bool view_effects_frame(struct server *server, struct wlr_output *output, uint64_t now);
 void view_focus(struct server *server, struct view *view);

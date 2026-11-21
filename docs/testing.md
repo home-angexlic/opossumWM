@@ -45,6 +45,8 @@ Passed on Arch Linux x86_64 with wlroots 0.20.2 and Pixman. The test reads rende
 
 The same smoke script captures the nested output during a linear animation. It checks opening and closing opacity, typing before the opening transition finishes, workspace slide, an intermediate resize position, a floating shadow, and idle frame scheduling after the final transition. It first runs the window-management checks with effects disabled so their pixel assertions remain exact.
 
+The script also checks display-free config validation, first-launch example creation, a per-event opening style, rule-based workspace and geometry, custom key and mouse commands, and live theme changes. It checks that a rejected reload leaves the current border colors and shortcuts active.
+
 SceneFX 0.5 is built separately and needs a DRM render device. On supported hardware, launch `opossumwm-fx --nested --blur --startup foot`, open another terminal, float it, and move it over the tiled terminal. Check that the background softens only beneath the floating window and that the corners expose the scene underneath. Include parent-window resizing in this test. This rendering check needs hardware.
 
 ## Direct session

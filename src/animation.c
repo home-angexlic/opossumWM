@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
 #include "animation.h"
 
 uint64_t animation_time(const struct timespec *time) {
@@ -11,13 +13,46 @@ uint64_t animation_now(void) {
 	return clock_gettime(CLOCK_MONOTONIC, &now) == 0 ? animation_time(&now) : 0;
 }
 
+bool animation_parse_curve(const char *name, enum animation_curve *curve) {
+	static const char *const names[] = {"ease-out", "linear", "spring", "bounce"};
+	if (strcmp(name, "ease_out_cubic") == 0) {
+		*curve = CURVE_EASE_OUT;
+		return true;
+	}
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+		if (strcmp(names[i], name) == 0) {
+			*curve = (enum animation_curve)i;
+			return true;
+		}
+	}
+	return false;
+}
+
 void animation_start(struct animation *animation, uint64_t now,
-		unsigned int milliseconds, enum animation_curve curve) {
+		const struct animation_settings *settings) {
 	*animation = (struct animation){
 		.started = now,
-		.duration = now != 0 ? (uint64_t)milliseconds * UINT64_C(1000000) : 0,
-		.curve = curve,
+		.duration = now != 0 ? (uint64_t)settings->duration_ms * UINT64_C(1000000) : 0,
+		.curve = settings->curve,
+		.stiffness = settings->stiffness,
+		.damping = settings->damping,
 	};
+}
+
+void animation_offset(const struct animation_settings *settings, int auto_x, int auto_y,
+		int *dx, int *dy) {
+	*dx = *dy = 0;
+	if (settings->style == STYLE_FADE) {
+		return;
+	}
+	int distance = abs(auto_x) + abs(auto_y);
+	switch (settings->direction) {
+	case DIR_AUTO: *dx = auto_x; *dy = auto_y; break;
+	case DIR_UP: *dy = distance; break;
+	case DIR_DOWN: *dy = -distance; break;
+	case DIR_LEFT: *dx = distance; break;
+	case DIR_RIGHT: *dx = -distance; break;
+	}
 }
 
 static double bounce(double t) {
@@ -51,7 +86,7 @@ double animation_progress(struct animation *animation, uint64_t now) {
 	case CURVE_LINEAR:
 		return t;
 	case CURVE_SPRING:
-		return 1 - exp(-6 * t) * cos(10 * t);
+		return 1 - exp(-animation->damping * t) * cos(sqrt(animation->stiffness) * t);
 	case CURVE_BOUNCE:
 		return bounce(t);
 	case CURVE_EASE_OUT:

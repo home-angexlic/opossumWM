@@ -46,6 +46,37 @@ bool server_spawn(char *const argv[]) {
 	return true;
 }
 
+bool server_shell(const char *command) {
+	char *const argv[] = {"/bin/sh", "-c", (char *)command, NULL};
+	return server_spawn(argv);
+}
+
+void server_reload_config(struct server *server) {
+	struct config next;
+	if (!config_load(&next, server->config_path, server->config_optional)) {
+		wlr_log(WLR_ERROR, "Configuration reload failed. The previous settings are still active.");
+		return;
+	}
+	config_apply_overrides(&next, &server->effect_overrides);
+	if (!effects_configure(server, &next.effects)) {
+		config_finish(&next);
+		return;
+	}
+	struct config previous = server->config;
+	server->config = next;
+	output_update_config(server, &previous);
+	view_update_config(server, &previous);
+	config_finish(&previous);
+	wlr_log(WLR_INFO, "Reloaded configuration%s%s", server->config_path == NULL ? "" : " from ",
+		server->config_path == NULL ? "" : server->config_path);
+}
+
+static int reload(int signal_number, void *data) {
+	(void)signal_number;
+	server_reload_config(data);
+	return 0;
+}
+
 static int terminate(int signal_number, void *data) {
 	(void)signal_number;
 	wl_display_terminate(data);
@@ -154,17 +185,6 @@ static float parse_opacity(const char *value) {
 		isfinite(number) && number >= 0 && number <= 1 ? number : -1;
 }
 
-static bool parse_curve(const char *value, enum animation_curve *curve) {
-	static const char *const names[] = {"ease-out", "linear", "spring", "bounce"};
-	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
-		if (strcmp(names[i], value) == 0) {
-			*curve = (enum animation_curve)i;
-			return true;
-		}
-	}
-	return false;
-}
-
 enum effect_option {
 	OPT_ANIMATION_MS = 256,
 	OPT_NO_ANIMATIONS,
@@ -177,6 +197,8 @@ enum effect_option {
 	OPT_BLUR_RADIUS,
 	OPT_BLUR_PASSES,
 	OPT_BLUR_STRENGTH,
+	OPT_CONFIG,
+	OPT_CHECK_CONFIG,
 };
 
 static void usage(FILE *stream, const char *program) {
@@ -185,6 +207,8 @@ static void usage(FILE *stream, const char *program) {
 		"  --tty, -t          Start a direct DRM/libinput session from a Linux VT\n"
 		"  --outputs N        Open 1 to 8 nested output windows\n"
 		"  --startup, -s      Run a shell command on the new Wayland display\n"
+		"  --config PATH      Use a specific TOML configuration file\n"
+		"  --check-config     Validate configuration and exit without a display\n"
 		"  --animation-ms N   Duration from 0 to 2000 ms (default 180)\n"
 		"  --no-animations   Disable animations\n"
 		"  --animation-curve ease-out|linear|spring|bounce\n"
@@ -209,6 +233,8 @@ int main(int argc, char **argv) {
 		{"tty", no_argument, NULL, 't'},
 		{"outputs", required_argument, NULL, 'o'},
 		{"startup", required_argument, NULL, 's'},
+		{"config", required_argument, NULL, OPT_CONFIG},
+		{"check-config", no_argument, NULL, OPT_CHECK_CONFIG},
 		{"animation-ms", required_argument, NULL, OPT_ANIMATION_MS},
 		{"no-animations", no_argument, NULL, OPT_NO_ANIMATIONS},
 		{"animation-curve", required_argument, NULL, OPT_ANIMATION_CURVE},
@@ -227,10 +253,12 @@ int main(int argc, char **argv) {
 	};
 	bool nested = false, tty = false;
 	char *startup = NULL;
+	const char *explicit_config = NULL;
+	bool check_config = false;
 	int outputs = 1;
 	bool outputs_set = false;
 	enum wlr_log_importance verbosity = WLR_INFO;
-	struct effect_options effects = effects_default_options();
+	struct effect_overrides overrides = {0};
 	int option, index = 0;
 	while ((option = getopt_long(argc, argv, "nto:s:vhV", options, &index)) != -1) {
 #ifndef OPOSSUMWM_SCENEFX
@@ -252,51 +280,63 @@ int main(int argc, char **argv) {
 			outputs_set = true;
 			break;
 		case 's': startup = optarg; break;
+		case OPT_CONFIG: explicit_config = optarg; break;
+		case OPT_CHECK_CONFIG: check_config = true; break;
 		case OPT_ANIMATION_MS:
 			number = parse_range(optarg, 0, 2000);
 			if (number < 0) {
 				goto invalid_effect;
 			}
-			effects.milliseconds = (unsigned int)number;
+			overrides.fields |= OVERRIDE_DURATION;
+			overrides.duration_ms = (unsigned int)number;
 			break;
-		case OPT_NO_ANIMATIONS: effects.milliseconds = 0; break;
+		case OPT_NO_ANIMATIONS:
+			overrides.fields |= OVERRIDE_DURATION;
+			overrides.duration_ms = 0;
+			break;
 		case OPT_ANIMATION_CURVE:
-			if (!parse_curve(optarg, &effects.curve)) {
+			if (!animation_parse_curve(optarg, &overrides.curve)) {
 				goto invalid_effect;
 			}
+			overrides.fields |= OVERRIDE_CURVE;
 			break;
 		case OPT_WINDOW_ANIMATION:
 			if (strcmp(optarg, "slide") != 0 && strcmp(optarg, "fade") != 0) {
 				goto invalid_effect;
 			}
-			effects.slide = strcmp(optarg, "slide") == 0;
+			overrides.fields |= OVERRIDE_WINDOW_STYLE;
+			overrides.style = strcmp(optarg, "slide") == 0 ? STYLE_SLIDE : STYLE_FADE;
 			break;
-		case OPT_NO_DECORATIONS: effects.decorations = false; break;
-		case OPT_NO_SHADOWS: effects.shadows = false; break;
+		case OPT_NO_DECORATIONS: overrides.fields |= OVERRIDE_DECORATIONS; break;
+		case OPT_NO_SHADOWS: overrides.fields |= OVERRIDE_SHADOWS; break;
 		case OPT_INACTIVE_OPACITY:
-			effects.inactive_opacity = parse_opacity(optarg);
-			if (effects.inactive_opacity < 0) {
+			overrides.inactive_opacity = parse_opacity(optarg);
+			if (overrides.inactive_opacity < 0) {
 				goto invalid_effect;
 			}
+			overrides.fields |= OVERRIDE_OPACITY;
 			break;
-		case OPT_BLUR: effects.blur = true; break;
+		case OPT_BLUR: overrides.fields |= OVERRIDE_BLUR; break;
 		case OPT_BLUR_RADIUS:
-			effects.blur_radius = parse_range(optarg, 1, 30);
-			if (effects.blur_radius < 0) {
+			overrides.blur_radius = parse_range(optarg, 1, 30);
+			if (overrides.blur_radius < 0) {
 				goto invalid_effect;
 			}
+			overrides.fields |= OVERRIDE_BLUR_RADIUS;
 			break;
 		case OPT_BLUR_PASSES:
-			effects.blur_passes = parse_range(optarg, 1, 4);
-			if (effects.blur_passes < 0) {
+			overrides.blur_passes = parse_range(optarg, 1, 4);
+			if (overrides.blur_passes < 0) {
 				goto invalid_effect;
 			}
+			overrides.fields |= OVERRIDE_BLUR_PASSES;
 			break;
 		case OPT_BLUR_STRENGTH:
-			effects.blur_strength = parse_opacity(optarg);
-			if (effects.blur_strength < 0) {
+			overrides.blur_strength = parse_opacity(optarg);
+			if (overrides.blur_strength < 0) {
 				goto invalid_effect;
 			}
+			overrides.fields |= OVERRIDE_BLUR_STRENGTH;
 			break;
 		case 'v': verbosity = WLR_DEBUG; break;
 		case 'h': usage(stdout, argv[0]); return EXIT_SUCCESS;
@@ -309,12 +349,12 @@ int main(int argc, char **argv) {
 		return EXIT_FAILURE;
 	}
 	const char *parent = getenv("WAYLAND_DISPLAY");
-	if (!tty && (parent == NULL || parent[0] == '\0') && getenv("WAYLAND_SOCKET") == NULL) {
+	if (!check_config && !tty && (parent == NULL || parent[0] == '\0') && getenv("WAYLAND_SOCKET") == NULL) {
 		fputs("opossumWM needs a parent Wayland session. Use --tty for a direct session.\n",
 			stderr);
 		return EXIT_FAILURE;
 	}
-	if (tty && ((parent != NULL && parent[0] != '\0') || getenv("WAYLAND_SOCKET") != NULL ||
+	if (!check_config && tty && ((parent != NULL && parent[0] != '\0') || getenv("WAYLAND_SOCKET") != NULL ||
 			getenv("DISPLAY") != NULL)) {
 		fputs("Run --tty from an active Linux virtual terminal outside a graphical session.\n",
 			stderr);
@@ -322,13 +362,32 @@ int main(int argc, char **argv) {
 	}
 
 	wlr_log_init(verbosity, NULL);
+	char *default_path = explicit_config == NULL ? config_default_path() : NULL;
 	struct server server = {
 		.nested = !tty,
-		.display = wl_display_create(),
-		.effects = effects,
+		.config_path = explicit_config != NULL ? explicit_config : default_path,
+		.config_optional = explicit_config == NULL,
+		.effect_overrides = overrides,
 	};
+	if (server.config_optional && !check_config) {
+		config_write_example(default_path);
+	}
+	if (!config_load(&server.config, server.config_path, server.config_optional)) {
+		free(default_path);
+		return EXIT_FAILURE;
+	}
+	if (check_config) {
+		puts("Configuration is valid.");
+		config_finish(&server.config);
+		free(default_path);
+		return EXIT_SUCCESS;
+	}
+	config_apply_overrides(&server.config, &overrides);
+	server.display = wl_display_create();
 	if (server.display == NULL) {
 		wlr_log(WLR_ERROR, "Could not create the Wayland server");
+		config_finish(&server.config);
+		free(default_path);
 		return EXIT_FAILURE;
 	}
 	struct wl_event_loop *loop = wl_display_get_event_loop(server.display);
@@ -336,6 +395,7 @@ int main(int argc, char **argv) {
 		wl_event_loop_add_signal(loop, SIGINT, terminate, server.display),
 		wl_event_loop_add_signal(loop, SIGTERM, terminate, server.display),
 		wl_event_loop_add_signal(loop, SIGCHLD, reap_children, NULL),
+		wl_event_loop_add_signal(loop, SIGHUP, reload, &server),
 	};
 
 	int result = EXIT_FAILURE;
@@ -376,8 +436,7 @@ int main(int argc, char **argv) {
 	printf("WAYLAND_DISPLAY=%s\n", socket);
 	fflush(stdout);
 	if (startup != NULL) {
-		char *const command[] = {"/bin/sh", "-c", startup, NULL};
-		server_spawn(command);
+		server_shell(startup);
 	}
 	wl_display_run(server.display);
 	result = server.backend_lost ? EXIT_FAILURE : EXIT_SUCCESS;
@@ -389,6 +448,8 @@ cleanup:
 		}
 	}
 	finish(&server);
+	config_finish(&server.config);
+	free(default_path);
 	return result;
 
 invalid_effect:

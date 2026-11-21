@@ -17,11 +17,11 @@ struct layout {
 	struct wlr_box stack;
 	enum layout_kind kind;
 	size_t count, index;
-	int split;
+	int split, inner_gap;
 };
 
 void layout_begin(struct layout *layout, struct wlr_box area, enum layout_kind kind,
-	size_t count, int split);
+	size_t count, int split, int inner_gap, int outer_gap);
 struct wlr_box layout_next(struct layout *layout);
 
 #endif

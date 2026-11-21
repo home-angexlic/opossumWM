@@ -1,6 +1,6 @@
 # opossumWM
 
-opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.3.0 adds window and workspace animations, focus borders, opacity, and floating window shadows to the tiled Wayland desktop. An optional SceneFX build adds GPU rounded corners and background blur.
+opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.4.0 adds TOML configuration, live reload, themes, application rules, and editable shortcuts to the tiled Wayland desktop. An optional SceneFX build adds GPU rounded corners and background blur.
 
 ## Requirements
 
@@ -19,7 +19,7 @@ opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.3.0 adds wi
 2. Clone this repository. If you downloaded the source archive instead, extract it and open the resulting `opossumWM` folder.
 
    ```sh
-   git clone --branch phase-3 https://github.com/home-angexlic/opossumWM.git
+   git clone --branch phase-4 https://github.com/home-angexlic/opossumWM.git
    cd opossumWM
    ```
 
@@ -41,7 +41,7 @@ Press **Super+Shift+Escape** to quit. If the parent desktop captures the shortcu
 
 ## Build the editable source with Meson
 
-The Arch recipe packages the bundled 0.3.0 source archive. Run these commands from the repository root to build local code changes.
+The Arch recipe packages the bundled 0.4.0 source archive. Run these commands from the repository root to build local code changes.
 
 ```sh
 sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libdrm foot
@@ -68,6 +68,8 @@ WLR_RENDERER=pixman ./build/opossumwm --nested --startup foot
 | --- | --- |
 | Click a window | Focus the window |
 | Super+Return | Start a terminal |
+| Super+D | Open the app launcher if Wofi is installed |
+| Super+Shift+R | Reload the configuration |
 | Super+Tab or Super+arrow | Cycle focus or focus a window in that direction |
 | Super+Q | Ask the focused application to close |
 | Super+1–9 | Switch workspace |
@@ -89,6 +91,17 @@ Set `OPOSSUMWM_TERMINAL` to an executable name or path before starting opossumWM
 The parent compositor can intercept your shortcuts. Close the **opossumWM** host window or press Ctrl+C in the host terminal used to launch it if the quit shortcut does not reach the nested session. The initial host window uses an 800×560 buffer and follows later size requests from the parent.
 
 See [testing and TTY launch](docs/testing.md) and [architecture](docs/architecture.md) for details.
+
+## Configure and reload
+
+The first launch creates `~/.config/opossumwm/config.toml`, or its equivalent under `$XDG_CONFIG_HOME`. Edit it to customize layouts, gaps, focus, colors, animation settings, keyboard and mouse shortcuts, and application rules. Press **Super+Shift+R** to apply your changes in the current session.
+
+```sh
+opossumwm --check-config
+opossumwm --check-config --config /path/to/config.toml
+```
+
+[Configuration guide](docs/configuration.md) · [Example TOML](examples/config.toml) · [Remaining features](docs/roadmap.md)
 
 ## Visual effects
 
@@ -135,6 +148,6 @@ The portable effects passed nested Arch testing. The SceneFX executable builds a
 - Fullscreen hides other windows on that output. Maximizing fills the output while keeping other windows available.
 - Send a visible scratchpad window to another workspace to return it to regular window management and free the scratchpad slot.
 
-The smoke test uses the Pixman renderer in nested Arch Linux. Physical DRM output, GPU rendering, and physical hotplug still need hardware testing. Adjustable monitor settings and gaps, TOML with per-event animation settings, additional animation styles, gradient borders, window rules, and XWayland are future work.
+The smoke test uses the Pixman renderer in nested Arch Linux. Physical DRM output, GPU rendering, and physical hotplug still need hardware testing. The roadmap tracks remaining animations, gradient borders, desktop protocols, and XWayland.
 
 The implementation follows the wlroots 0.20.2 API and draws on the upstream TinyWL example. The upstream license notices are included. [wlroots 0.20.2 TinyWL](https://gitlab.freedesktop.org/wlroots/wlroots/-/tree/0.20.2/tinywl)

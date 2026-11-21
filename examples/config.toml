@@ -1,0 +1,73 @@
+# opossumWM configuration. Reload with Super+Shift+R.
+# Uncomment settings to override the defaults. Keep include at the top.
+# include = ["theme.toml", "animations.toml", "keys.toml", "rules.toml"]
+
+[general]
+# layout = "dwindle"
+# gaps_inner = 8
+# gaps_outer = 8
+# focus = "click"
+
+[theme]
+# preset = "dark"
+# background = "#0E131B"
+# accent = "#80ADF7"
+
+[decoration]
+# rounding = 10                  # SceneFX
+# border_size = 2
+# active_border = "#80ADF7"
+# inactive_border = "#3D4D6E"
+# active_opacity = 1.0
+# inactive_opacity = 0.94
+# shadows = true
+# shadow_color = "#00000080"
+# shadow_size = 14
+# shadow_softness = 1.0
+
+[blur]
+# enabled = false                # SceneFX
+# radius = 6
+# passes = 2
+# strength = 0.85
+# noise = 0.0
+# brightness = 1.0
+# saturation = 1.0
+
+[animations]
+# enabled = true
+# duration_ms = 180
+# easing = "ease-out"
+# window_open = "slide"
+# window_close = "slide"
+# workspace = "slide"
+
+# [animations.focus]
+# duration_ms = 90
+
+[workspaces]
+# "2" = "master"
+
+[keys]
+# "Super+Return" = "exec:kitty"
+# "Super+D" = "launcher"
+
+[mouse]
+# "Super+left" = "drag"
+# "Super+right" = "drag-resize"
+
+# [[rules]]
+# app_id = "my.app"
+# floating = true
+# workspace = 2
+# width = 700
+# height = 420
+# opacity = 0.93
+
+# [outputs."DP-1"]
+# width = 1920
+# height = 1080
+# refresh_mhz = 60000
+# scale = 1.0
+# x = 0
+# y = 0

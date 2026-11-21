@@ -76,61 +76,70 @@ static void spawn_terminal(void) {
 	server_spawn(command);
 }
 
+static uint32_t binding_modifiers(struct wlr_keyboard *device) {
+	return device == NULL ? 0 : wlr_keyboard_get_modifiers(device) &
+		~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
+}
+
+static bool execute_binding(struct server *server, const struct binding *binding, struct view *view) {
+	switch (binding->action) {
+	case BIND_NONE: return false;
+	case BIND_EXEC: server_shell(binding->command); break;
+	case BIND_TERMINAL: spawn_terminal(); break;
+	case BIND_LAUNCHER: {
+		char *const command[] = {"wofi", "--normal-window", "--show", "drun", NULL};
+		server_spawn(command);
+		break;
+	}
+	case BIND_FOCUS_NEXT: view_focus_next(server); break;
+	case BIND_CLOSE: view_close_focused(server); break;
+	case BIND_LAYOUT: view_cycle_layout(server); break;
+	case BIND_FLOAT: view_toggle_floating(server); break;
+	case BIND_FULLSCREEN: view_toggle_fullscreen(server); break;
+	case BIND_MAXIMIZE: view_toggle_maximized(server); break;
+	case BIND_SCRATCHPAD: view_toggle_scratchpad(server); break;
+	case BIND_STORE_SCRATCHPAD: view_store_scratchpad(server); break;
+	case BIND_QUIT: wl_display_terminate(server->display); break;
+	case BIND_RELOAD: server_reload_config(server); break;
+	case BIND_WORKSPACE: view_switch_workspace(server, (unsigned int)binding->x); break;
+	case BIND_SEND: view_send_to_workspace(server, (unsigned int)binding->x); break;
+	case BIND_FOCUS:
+	case BIND_MOVE:
+	case BIND_RESIZE:
+		view_direction(server, binding->x, binding->y, binding->action == BIND_MOVE,
+			binding->action == BIND_RESIZE);
+		break;
+	case BIND_DRAG:
+	case BIND_DRAG_RESIZE:
+		return view != NULL && view_start_drag(view, binding->action == BIND_DRAG_RESIZE ?
+			WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM : 0);
+	}
+	return true;
+}
+
 static bool run_binding(struct input_keyboard *keyboard, uint32_t code) {
-	uint32_t modifiers = wlr_keyboard_get_modifiers(keyboard->device);
-	modifiers &= ~(WLR_MODIFIER_CAPS | WLR_MODIFIER_MOD2);
-	if (modifiers != WLR_MODIFIER_LOGO &&
-			modifiers != (WLR_MODIFIER_LOGO | WLR_MODIFIER_SHIFT) &&
-			modifiers != (WLR_MODIFIER_LOGO | WLR_MODIFIER_CTRL)) {
+	struct wlr_keyboard *device = keyboard->device;
+	struct server *server = keyboard->server;
+	uint32_t modifiers = binding_modifiers(device);
+	xkb_layout_index_t layout = xkb_state_key_get_layout(device->xkb_state, code + 8);
+	const xkb_keysym_t *base_symbols;
+	int count = xkb_keymap_key_get_syms_by_level(device->keymap, code + 8, layout, 0, &base_symbols);
+	const struct binding *binding = count == 1 ? config_binding(&server->config,
+		false, modifiers, xkb_keysym_to_lower(base_symbols[0])) : NULL;
+	/* Preserve the number-row shortcuts on keymaps with digits on a shifted level. */
+	if (binding == NULL && code >= KEY_1 && code <= KEY_9) {
+		binding = config_binding(&server->config, false, modifiers, XKB_KEY_1 + code - KEY_1);
+	}
+	if (binding == NULL) {
+		xkb_keysym_t symbol = xkb_state_key_get_one_sym(device->xkb_state, code + 8);
+		binding = config_binding(&server->config, false, modifiers, xkb_keysym_to_lower(symbol));
+	}
+	if (binding == NULL || binding->action == BIND_NONE) {
 		return false;
 	}
-	xkb_keysym_t symbol = xkb_keysym_to_lower(
-		xkb_state_key_get_one_sym(keyboard->device->xkb_state, code + 8));
-	struct server *server = keyboard->server;
-	bool shift = (modifiers & WLR_MODIFIER_SHIFT) != 0;
-	bool control = (modifiers & WLR_MODIFIER_CTRL) != 0;
-
-	/* Mark a shortcut before an action can send a keyboard enter event. */
+	/* Mark the press before an action can send a keyboard enter event. */
 	keyboard->consumed[code] = true;
-	if (!control && code >= KEY_1 && code <= KEY_9) {
-		if (shift) {
-			view_send_to_workspace(server, code - KEY_1);
-		} else {
-			view_switch_workspace(server, code - KEY_1);
-		}
-		return true;
-	}
-	switch (symbol) {
-	case XKB_KEY_Left: view_direction(server, -1, 0, shift, control); return true;
-	case XKB_KEY_Right: view_direction(server, 1, 0, shift, control); return true;
-	case XKB_KEY_Up: view_direction(server, 0, -1, shift, control); return true;
-	case XKB_KEY_Down: view_direction(server, 0, 1, shift, control); return true;
-	default: break;
-	}
-
-	if (shift && symbol == XKB_KEY_Escape) {
-		wl_display_terminate(server->display);
-		return true;
-	}
-	if (shift && symbol == XKB_KEY_s) {
-		view_store_scratchpad(server);
-		return true;
-	}
-	if (!shift && !control) {
-		switch (symbol) {
-		case XKB_KEY_Return: spawn_terminal(); return true;
-		case XKB_KEY_Tab: view_focus_next(server); return true;
-		case XKB_KEY_q: view_close_focused(server); return true;
-		case XKB_KEY_space: view_cycle_layout(server); return true;
-		case XKB_KEY_v: view_toggle_floating(server); return true;
-		case XKB_KEY_f: view_toggle_fullscreen(server); return true;
-		case XKB_KEY_m: view_toggle_maximized(server); return true;
-		case XKB_KEY_s: view_toggle_scratchpad(server); return true;
-		default: break;
-		}
-	}
-	keyboard->consumed[code] = false;
-	return false;
+	return execute_binding(server, binding, NULL);
 }
 
 static void handle_key(struct wl_listener *listener, void *data) {
@@ -247,7 +256,7 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
 	}
 }
 
-static void route_pointer(struct server *server, uint32_t time) {
+static void route_pointer(struct server *server, uint32_t time, bool moved) {
 	if (server->stopping || wl_list_empty(&server->pointers)) {
 		return;
 	}
@@ -272,7 +281,11 @@ static void route_pointer(struct server *server, uint32_t time) {
 
 	struct wlr_surface *surface = NULL;
 	double sx, sy;
-	view_at(server, x, y, &surface, &sx, &sy);
+	struct view *view = view_at(server, x, y, &surface, &sx, &sy);
+	if (moved && server->config.focus_follows_mouse && view != NULL &&
+			view != server->focused_view && !wlr_seat_pointer_has_grab(server->seat)) {
+		view_focus(server, view);
+	}
 	if (surface == NULL) {
 		wlr_seat_pointer_notify_clear_focus(server->seat);
 	} else {
@@ -292,7 +305,7 @@ static void refresh_pointer(void *data) {
 	struct timespec now;
 	if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
 		uint32_t time = (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000);
-		route_pointer(server, time);
+		route_pointer(server, time, false);
 		wlr_seat_pointer_notify_frame(server->seat);
 	}
 }
@@ -317,14 +330,14 @@ static void handle_motion(struct wl_listener *listener, void *data) {
 		return;
 	}
 	wlr_cursor_move(server->cursor, &event->pointer->base, event->delta_x, event->delta_y);
-	route_pointer(server, event->time_msec);
+	route_pointer(server, event->time_msec, true);
 }
 
 static void handle_absolute_motion(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, motion_absolute);
 	struct wlr_pointer_motion_absolute_event *event = data;
 	wlr_cursor_warp_absolute(server->cursor, &event->pointer->base, event->x, event->y);
-	route_pointer(server, event->time_msec);
+	route_pointer(server, event->time_msec, true);
 }
 
 static void handle_button(struct wl_listener *listener, void *data) {
@@ -336,7 +349,7 @@ static void handle_button(struct wl_listener *listener, void *data) {
 		if (event->button == server->blocked_button && event->state == WL_POINTER_BUTTON_STATE_RELEASED) {
 			server->blocked_button = 0;
 			view_end_drag(server, true);
-			route_pointer(server, event->time_msec);
+			route_pointer(server, event->time_msec, false);
 		}
 		return;
 	}
@@ -346,16 +359,15 @@ static void handle_button(struct wl_listener *listener, void *data) {
 		struct wlr_surface *surface = NULL;
 		double sx, sy;
 		struct view *view = view_at(server, server->cursor->x, server->cursor->y, &surface, &sx, &sy);
+		struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(server->seat);
+		const struct binding *binding = config_binding(&server->config, true,
+			binding_modifiers(keyboard), event->button);
+		if (binding != NULL && execute_binding(server, binding, view)) {
+			server->blocked_button = event->button;
+			wlr_seat_pointer_notify_clear_focus(server->seat);
+			return;
+		}
 		if (view != NULL && surface != NULL) {
-			struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(server->seat);
-			bool super = keyboard != NULL &&
-				(wlr_keyboard_get_modifiers(keyboard) & WLR_MODIFIER_LOGO) != 0;
-			if (super && (event->button == BTN_LEFT || event->button == BTN_RIGHT) &&
-					view_start_drag(view, event->button == BTN_LEFT ? 0 : WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM)) {
-				server->blocked_button = event->button;
-				wlr_seat_pointer_notify_clear_focus(server->seat);
-				return;
-			}
 			wlr_seat_pointer_notify_enter(server->seat, surface, sx, sy);
 			view_focus(server, view);
 			server->pointer_origin_x = server->cursor->x - sx;
@@ -370,7 +382,7 @@ static void handle_button(struct wl_listener *listener, void *data) {
 		wlr_seat_pointer_notify_frame(server->seat);
 		server->pointer_view = NULL;
 		view_end_drag(server, true);
-		route_pointer(server, event->time_msec);
+		route_pointer(server, event->time_msec, false);
 	}
 }
 

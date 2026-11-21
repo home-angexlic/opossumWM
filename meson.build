@@ -1,7 +1,7 @@
 project(
   'opossumWM',
   'c',
-  version: '0.3.0',
+  version: '0.4.0',
   meson_version: '>=1.2.0',
   default_options: ['c_std=c17', 'warning_level=2'],
 )
@@ -24,9 +24,19 @@ xdg_shell_header = custom_target(
   command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
 )
 
+fs = import('fs')
+example = fs.read('examples/config.toml').replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
+example_config = configuration_data()
+example_config.set('OPOSSUMWM_EXAMPLE_CONFIG', '"' + example + '"')
+configure_file(output: 'config-example.h', configuration: example_config)
+toml = static_library('tomlc17', 'vendor/tomlc17/tomlc17.c')
+toml_dep = declare_dependency(link_with: toml, include_directories: include_directories('vendor/tomlc17'))
+common_deps += [toml_dep]
+
 sources = [
   'src/main.c',
   'src/animation.c',
+  'src/config.c',
   'src/effects.c',
   'src/layout.c',
   'src/output.c',
@@ -57,3 +67,6 @@ if scenefx.found()
 endif
 
 install_data('LICENSE', install_dir: get_option('datadir') / 'licenses' / 'opossumwm')
+install_data('vendor/tomlc17/LICENSE', rename: 'tomlc17.LICENSE',
+  install_dir: get_option('datadir') / 'licenses' / 'opossumwm')
+install_data('examples/config.toml', install_dir: get_option('datadir') / 'opossumwm')
