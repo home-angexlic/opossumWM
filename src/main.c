@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
+#include <fcntl.h>
 #include <getopt.h>
 #include <math.h>
 #include <signal.h>
@@ -8,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <unistd.h>
 #include <wlr/backend.h>
 #include <wlr/backend/wayland.h>
 #include <wlr/render/allocator.h>
@@ -173,6 +175,22 @@ static bool setup(struct server *server, struct wl_event_loop *loop) {
 	return true;
 }
 
+static bool open_frame_trace(struct server *server, const char *path) {
+	int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+	if (fd < 0) {
+		wlr_log_errno(WLR_ERROR, "Could not create frame trace %s", path);
+		return false;
+	}
+	server->frame_trace = fdopen(fd, "w");
+	if (server->frame_trace == NULL) {
+		wlr_log_errno(WLR_ERROR, "Could not open frame trace %s", path);
+		close(fd);
+		return false;
+	}
+	fputs("event\toutput\tcommit_seq\tmonotonic_ns\twork_ns\tresult\n", server->frame_trace);
+	return true;
+}
+
 static void finish(struct server *server) {
 	server->stopping = true;
 	view_stop_xwayland(server);
@@ -226,6 +244,7 @@ enum effect_option {
 	OPT_CONFIG,
 	OPT_CHECK_CONFIG,
 	OPT_XWAYLAND,
+	OPT_FRAME_TRACE,
 };
 
 static void usage(FILE *stream, const char *program) {
@@ -234,6 +253,7 @@ static void usage(FILE *stream, const char *program) {
 		"  --tty, -t          Start a direct DRM/libinput session from a Linux VT\n"
 		"  --outputs N        Open 1 to 8 nested output windows\n"
 		"  --xwayland         Enable the optional X11 application server\n"
+		"  --frame-trace FILE Write output frame and presentation timings to a new TSV file\n"
 		"  --startup, -s      Run a shell command on the new Wayland display\n"
 		"  --config PATH      Use a specific TOML configuration file\n"
 		"  --check-config     Validate configuration and exit without a display\n"
@@ -264,6 +284,7 @@ int main(int argc, char **argv) {
 		{"config", required_argument, NULL, OPT_CONFIG},
 		{"check-config", no_argument, NULL, OPT_CHECK_CONFIG},
 		{"xwayland", no_argument, NULL, OPT_XWAYLAND},
+		{"frame-trace", required_argument, NULL, OPT_FRAME_TRACE},
 		{"animation-ms", required_argument, NULL, OPT_ANIMATION_MS},
 		{"no-animations", no_argument, NULL, OPT_NO_ANIMATIONS},
 		{"animation-curve", required_argument, NULL, OPT_ANIMATION_CURVE},
@@ -283,6 +304,7 @@ int main(int argc, char **argv) {
 	bool nested = false, tty = false;
 	char *startup = NULL;
 	const char *explicit_config = NULL;
+	const char *trace_path = NULL;
 	bool check_config = false, xwayland = false;
 	int outputs = 1;
 	bool outputs_set = false;
@@ -312,6 +334,7 @@ int main(int argc, char **argv) {
 		case OPT_CONFIG: explicit_config = optarg; break;
 		case OPT_CHECK_CONFIG: check_config = true; break;
 		case OPT_XWAYLAND: xwayland = true; break;
+		case OPT_FRAME_TRACE: trace_path = optarg; break;
 		case OPT_ANIMATION_MS:
 			number = parse_range(optarg, 0, 2000);
 			if (number < 0) {
@@ -438,6 +461,9 @@ int main(int argc, char **argv) {
 	if (!setup(&server, loop)) {
 		goto cleanup;
 	}
+	if (trace_path != NULL && !open_frame_trace(&server, trace_path)) {
+		goto cleanup;
+	}
 	const char *socket = wl_display_add_socket_auto(server.display);
 	if (socket == NULL) {
 		wlr_log_errno(WLR_ERROR, "Could not create a Wayland socket; check XDG_RUNTIME_DIR");
@@ -482,6 +508,13 @@ cleanup:
 		}
 	}
 	finish(&server);
+	if (server.frame_trace != NULL) {
+		bool write_failed = ferror(server.frame_trace) != 0;
+		if (fclose(server.frame_trace) != 0 || write_failed) {
+			wlr_log(WLR_ERROR, "Could not finish writing frame trace %s", trace_path);
+			result = EXIT_FAILURE;
+		}
+	}
 	config_finish(&server.config);
 	free(default_path);
 	return result;

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <inttypes.h>
 #include <stdlib.h>
 #include <time.h>
 #include <wlr/backend.h>
@@ -48,6 +49,12 @@ bool output_lock_presented(struct server *server) {
 static void handle_present(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, present);
 	const struct wlr_output_event_present *event = data;
+	if (output->server->frame_trace != NULL) {
+		uint64_t timestamp = event->presented ? animation_time(&event->when) : animation_now();
+		fprintf(output->server->frame_trace, "present\t%s\t%" PRIu32 "\t%" PRIu64 "\t0\t%s\n",
+			output->device->name, event->commit_seq, timestamp,
+			event->presented ? "presented" : "discarded");
+	}
 	if (!output->server->locked || !output->lock_waiting || !output->lock_submitted ||
 			(uint32_t)(event->commit_seq - output->lock_commit_seq) >= UINT32_C(0x80000000)) {
 		return;
@@ -113,10 +120,11 @@ static void handle_frame(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct output *output = wl_container_of(listener, output, frame);
 	struct server *server = output->server;
-	size_output_rect(output, output->background);
 	struct timespec now;
 	bool have_time = clock_gettime(CLOCK_MONOTONIC, &now) == 0;
 	uint64_t timestamp = have_time ? animation_time(&now) : 0;
+	uint32_t previous_commit = output->device->commit_seq;
+	size_output_rect(output, output->background);
 	bool active = false;
 	if (server->locked) {
 		size_output_rect(output, output->lock_blank);
@@ -129,7 +137,8 @@ static void handle_frame(struct wl_listener *listener, void *data) {
 		active |= effects_frame(server, output->device, timestamp);
 	}
 
-	if (!wlr_scene_output_commit(output->scene_output, NULL)) {
+	bool committed = wlr_scene_output_commit(output->scene_output, NULL);
+	if (!committed) {
 		wlr_log(WLR_ERROR, "Unable to commit a frame on %s", output->device->name);
 		if (server->locked && output->lock_waiting) {
 			output->lock_submitted = false;
@@ -139,6 +148,15 @@ static void handle_frame(struct wl_listener *listener, void *data) {
 	}
 	if (active) {
 		effects_schedule(output->device);
+	}
+	if (server->frame_trace != NULL && have_time) {
+		uint64_t end = animation_now();
+		if (end >= timestamp) {
+			const char *result = !committed ? "error" :
+				output->device->commit_seq != previous_commit ? "submitted" : "idle";
+			fprintf(server->frame_trace, "frame\t%s\t%" PRIu32 "\t%" PRIu64 "\t%" PRIu64 "\t%s\n",
+				output->device->name, output->device->commit_seq, timestamp, end - timestamp, result);
+		}
 	}
 }
 

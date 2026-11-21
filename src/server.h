@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <wayland-server-core.h>
 #include "config.h"
 
@@ -23,6 +24,7 @@ struct workspace {
 
 struct server {
 	struct wl_display *display;
+	FILE *frame_trace;
 	struct wlr_backend *backend;
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
