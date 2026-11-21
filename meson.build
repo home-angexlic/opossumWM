@@ -1,7 +1,7 @@
 project(
   'opossumWM',
   'c',
-  version: '0.4.0',
+  version: '0.5.0',
   meson_version: '>=1.2.0',
   default_options: ['c_std=c17', 'warning_level=2'],
 )
@@ -23,6 +23,12 @@ xdg_shell_header = custom_target(
   output: 'xdg-shell-protocol.h',
   command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
 )
+layer_shell_header = custom_target(
+  'wlr layer shell server header',
+  input: 'protocol/wlr-layer-shell-unstable-v1.xml',
+  output: 'wlr-layer-shell-unstable-v1-protocol.h',
+  command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
+)
 
 fs = import('fs')
 example = fs.read('examples/config.toml').replace('\\', '\\\\').replace('"', '\\"').replace('\n', '\\n')
@@ -38,11 +44,15 @@ sources = [
   'src/animation.c',
   'src/config.c',
   'src/effects.c',
+  'src/layer.c',
   'src/layout.c',
+  'src/lock.c',
   'src/output.c',
   'src/input.c',
   'src/view.c',
+  'src/workspace.c',
   xdg_shell_header,
+  layer_shell_header,
 ]
 
 flags = [
@@ -69,4 +79,14 @@ endif
 install_data('LICENSE', install_dir: get_option('datadir') / 'licenses' / 'opossumwm')
 install_data('vendor/tomlc17/LICENSE', rename: 'tomlc17.LICENSE',
   install_dir: get_option('datadir') / 'licenses' / 'opossumwm')
+install_data('protocol/wlr-layer-shell-unstable-v1.xml',
+  install_dir: get_option('datadir') / 'licenses' / 'opossumwm')
 install_data('examples/config.toml', install_dir: get_option('datadir') / 'opossumwm')
+install_data('examples/desktop/waybar.jsonc', 'examples/desktop/waybar.css',
+  install_dir: get_option('datadir') / 'opossumwm' / 'desktop')
+install_data('examples/desktop/autostart', install_dir: get_option('datadir') / 'opossumwm' / 'desktop',
+  install_mode: 'rwxr-xr-x')
+install_data('packaging/session/opossumwm-session', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
+install_data('packaging/session/opossumwm.desktop', install_dir: get_option('datadir') / 'wayland-sessions')
+install_data('packaging/session/opossumwm-portals.conf',
+  install_dir: get_option('datadir') / 'xdg-desktop-portal')

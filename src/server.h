@@ -8,12 +8,15 @@
 #include "config.h"
 
 struct input_keyboard;
+struct layer_surface;
 struct wlr_surface;
 struct view;
 struct wlr_output;
+struct wlr_xdg_popup;
 
 struct workspace {
 	struct view *focused;
+	struct wlr_ext_workspace_handle_v1 *handle;
 	enum layout_kind layout;
 	int split;
 };
@@ -23,9 +26,18 @@ struct server {
 	struct wlr_backend *backend;
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
+	struct wlr_compositor *compositor;
+	struct wlr_xwayland *xwayland;
+	struct wlr_scene_tree *xwayland_layer;
 	struct wlr_output_layout *output_layout;
 	struct wlr_scene *scene;
 	struct wlr_scene_tree *view_layer, *ghost_layer;
+	struct wlr_scene_tree *desktop_layer, *fullscreen_layer, *shell_layers[4];
+	struct wlr_scene_tree *lock_layer;
+	struct wlr_session_lock_v1 *session_lock;
+	struct wlr_idle_notifier_v1 *idle_notifier;
+	struct wl_list lock_surfaces;
+	bool locked, lock_ack_pending;
 	struct wl_list ghosts;
 	size_t ghost_count, ghost_pixels;
 #ifndef OPOSSUMWM_SCENEFX
@@ -48,10 +60,13 @@ struct server {
 	struct wl_list views;
 	struct wl_list keyboards;
 	struct wl_list pointers;
+	struct wl_list layers;
 	struct view *focused_view;
+	struct layer_surface *focused_layer;
 	struct input_keyboard *active_keyboard;
 	struct workspace workspaces[WORKSPACE_COUNT];
 	unsigned int workspace;
+	struct wlr_ext_workspace_group_handle_v1 *workspace_group;
 	struct view *scratchpad;
 
 	struct view *drag_view;
@@ -68,6 +83,7 @@ struct server {
 
 	/* The first button press keeps its original surface until the last release. */
 	struct view *pointer_view;
+	bool pointer_grab;
 	double pointer_origin_x;
 	double pointer_origin_y;
 
@@ -76,6 +92,10 @@ struct server {
 	struct wl_listener new_input;
 	struct wl_listener new_toplevel;
 	struct wl_listener new_popup;
+	struct wl_listener new_layer_surface;
+	struct wl_listener workspace_commit;
+	struct wl_listener new_session_lock, new_lock_surface, unlock, lock_destroy;
+	struct wl_listener new_xwayland_surface, xwayland_destroy;
 	struct wl_listener motion;
 	struct wl_listener motion_absolute;
 	struct wl_listener button;
@@ -96,6 +116,10 @@ bool server_spawn(char *const argv[]);
 bool server_shell(const char *command);
 void server_reload_config(struct server *server);
 bool output_init(struct server *server);
+void output_usable_box(struct server *server, struct wlr_output *device, struct wlr_box *box);
+void output_set_usable_box(struct server *server, struct wlr_output *device, struct wlr_box box);
+void output_begin_lock(struct server *server);
+bool output_lock_presented(struct server *server);
 void output_update_config(struct server *server, const struct config *previous);
 void output_finish(struct server *server);
 bool input_init(struct server *server);
@@ -103,9 +127,35 @@ void input_finish(struct server *server);
 void input_focus_surface(struct server *server, struct wlr_surface *surface);
 void input_refresh_pointer(struct server *server);
 void input_cancel_pointer_grab(struct server *server);
+void input_reset_focus(struct server *server);
+bool layer_init(struct server *server);
+void layer_finish(struct server *server);
+void layer_arrange(struct server *server);
+void layer_output_removed(struct server *server, struct wlr_output *output);
+bool layer_popup_box(struct server *server, struct wlr_surface *surface, struct wlr_box *box);
+void layer_pointer_focus(struct server *server, struct wlr_surface *surface);
+void layer_refresh_focus(struct server *server);
+struct wlr_surface *layer_keyboard_surface(struct server *server);
+bool workspaces_init(struct server *server);
+void workspaces_finish(struct server *server);
+void workspace_output_added(struct server *server, struct wlr_output *output);
+void workspace_output_removed(struct server *server, struct wlr_output *output);
+void workspace_update_active(struct server *server);
+bool lock_init(struct server *server);
+void lock_finish(struct server *server);
+void lock_arrange(struct server *server);
+void lock_maybe_ack(struct server *server);
+struct wlr_surface *lock_keyboard_surface(struct server *server);
+bool lock_allows_surface(struct server *server, struct wlr_surface *surface);
 bool view_init(struct server *server);
+bool view_enable_xwayland(struct server *server);
+void view_stop_xwayland(struct server *server);
 void view_update_config(struct server *server, const struct config *previous);
 void view_finish(struct server *server);
+void view_schedule_layout(struct server *server);
+void view_restore_focus(struct server *server);
+struct wlr_output *view_placement_output(struct server *server);
+void view_add_popup(struct server *server, struct wlr_xdg_popup *xdg, struct wlr_scene_tree *parent);
 bool view_effects_frame(struct server *server, struct wlr_output *output, uint64_t now);
 void view_focus(struct server *server, struct view *view);
 void view_focus_next(struct server *server);

@@ -58,3 +58,16 @@ dbus-run-session -- ./build/opossumwm --tty --startup foot
 ```
 
 This mode needs access to the active session and DRM devices. On Arch, a normal logind session supplies seat access. Exit with Super+Shift+Escape. If input or rendering fails, switch back to another VT and terminate opossumWM from there. Direct DRM and GPU rendering require verification on a physical system.
+
+## Desktop integration smoke test
+
+The desktop test uses an isolated D-Bus session and a Weston parent under Xvfb. It exercises real Waybar workspace buttons, Fuzzel keyboard focus, Mako notifications, swaybg, Grim and Slurp, and Swayidle and Swaylock. It verifies that a crashed locker leaves the desktop blank and blocks shortcuts. Install the tools from [desktop setup](desktop.md) and the nested test dependencies above.
+
+```sh
+dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  timeout 100 ./tests/desktop-smoke.sh ./build/opossumwm
+```
+
+Set `OPOSSUM_TEST_XWAYLAND=1` to test an installed XWayland server with XTerm. Set `OPOSSUM_TEST_PORTAL=1` to exercise ScreenCast and read a video frame from the PipeWire connection. The portal test additionally needs `python-gobject`, GStreamer with `gst-plugin-pipewire`, PipeWire, WirePlumber, and the portal packages. The test selects its one virtual output in its isolated portal configuration.
+
+The desktop and original nested tests passed on Arch Linux with Pixman, including runs with AddressSanitizer and UndefinedBehaviorSanitizer. A disposable test account was also used to verify Swaylock's PAM unlock and return of application focus. The physical session and display-manager login still need hardware checks.

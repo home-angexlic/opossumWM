@@ -118,7 +118,7 @@ Event tables are `window_open`, `window_close`, `window_move`, `window_resize`, 
 "Super+left" = "none"
 ```
 
-Use `Super`, `Shift`, `Ctrl`, and `Alt` with XKB key names such as `Return`, `space`, or `Left`. Mouse buttons are `left`, `right`, `middle`, `back`, and `forward`. Unspecified shortcuts retain their defaults. `none` removes an inherited shortcut. `exec:COMMAND` runs through `/bin/sh` on the compositor's Wayland display. The `launcher` action runs `wofi --normal-window --show drun` when Wofi is installed.
+Use `Super`, `Shift`, `Ctrl`, and `Alt` with XKB key names such as `Return`, `space`, or `Left`. Mouse buttons are `left`, `right`, `middle`, `back`, and `forward`. Unspecified shortcuts retain their defaults. `none` removes an inherited shortcut. `exec:COMMAND` runs through `/bin/sh` on the compositor's Wayland display. The `launcher` action starts Fuzzel. If Fuzzel cannot start, it tries `wofi --normal-window --show drun`.
 
 Other actions are `terminal`, `focus-next`, `close`, `cycle-layout`, `toggle-floating`, `fullscreen`, `maximize`, `scratchpad`, `store-scratchpad`, `quit`, and `reload`. Use `workspace:1` through `workspace:9` to switch, or `send:1` through `send:9` to move the focused window. Use `focus:left`, `move:left`, or `resize:left` with any of the four directions. `drag` and `drag-resize` are mouse actions for floating windows.
 
@@ -136,7 +136,7 @@ y = 60
 opacity = 0.94
 ```
 
-Match an XDG app ID or title with `app_id` or `title`. Matches are case-sensitive and accept shell patterns such as `proof.*`. If you set both, both must match. Later matching rules override individual fields. Width, height, `x`, and `y` apply to floating windows; size or position fields imply floating unless a matching rule gives an explicit `floating` setting. Positions are relative to the output's origin and are clamped to the visible area. Placement applies as windows map. Reloading reapplies opacity to existing windows while preserving their placement.
+Match an XDG app ID or an XWayland window class with `app_id`. Match a title with `title`. Matches are case-sensitive and accept shell patterns such as `proof.*`. If you set both, both must match. Later matching rules override individual fields. Width, height, `x`, and `y` apply to floating windows; size or position fields imply floating unless a matching rule gives an explicit `floating` setting. Positions are relative to the output's origin and are clamped to the visible area. Placement applies as windows map. Reloading reapplies opacity to existing windows while preserving their placement.
 
 ## Outputs
 

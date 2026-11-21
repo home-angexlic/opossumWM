@@ -15,10 +15,78 @@ struct output {
 	struct wlr_output *device;
 	struct wlr_scene_output *scene_output;
 	struct wlr_scene_rect *background;
+	struct wlr_scene_rect *lock_blank;
+	struct wlr_box usable;
+	bool usable_set;
+	bool lock_waiting, lock_submitted;
+	uint32_t lock_commit_seq;
 	struct wl_listener frame;
+	struct wl_listener present;
 	struct wl_listener request_state;
 	struct wl_listener destroy;
 };
+
+void output_begin_lock(struct server *server) {
+	struct output *output;
+	wl_list_for_each(output, &server->outputs, link) {
+		output->lock_waiting = true;
+		output->lock_submitted = false;
+		effects_schedule(output->device);
+	}
+}
+
+bool output_lock_presented(struct server *server) {
+	struct output *output;
+	wl_list_for_each(output, &server->outputs, link) {
+		if (output->device->enabled && output->lock_waiting) {
+			return false;
+		}
+	}
+	return true;
+}
+
+static void handle_present(struct wl_listener *listener, void *data) {
+	struct output *output = wl_container_of(listener, output, present);
+	const struct wlr_output_event_present *event = data;
+	if (!output->server->locked || !output->lock_waiting || !output->lock_submitted ||
+			(uint32_t)(event->commit_seq - output->lock_commit_seq) >= UINT32_C(0x80000000)) {
+		return;
+	}
+	if (event->presented) {
+		output->lock_waiting = false;
+		lock_maybe_ack(output->server);
+	} else {
+		output->lock_submitted = false;
+		effects_schedule(output->device);
+	}
+}
+
+static struct output *find_output(struct server *server, struct wlr_output *device) {
+	struct output *output;
+	wl_list_for_each(output, &server->outputs, link) {
+		if (output->device == device) {
+			return output;
+		}
+	}
+	return NULL;
+}
+
+void output_usable_box(struct server *server, struct wlr_output *device, struct wlr_box *box) {
+	struct output *output = find_output(server, device);
+	if (output != NULL && output->usable_set) {
+		*box = output->usable;
+	} else {
+		wlr_output_layout_get_box(server->output_layout, device, box);
+	}
+}
+
+void output_set_usable_box(struct server *server, struct wlr_output *device, struct wlr_box box) {
+	struct output *output = find_output(server, device);
+	if (output != NULL) {
+		output->usable = box;
+		output->usable_set = true;
+	}
+}
 
 static void update_background(struct output *output) {
 	if (output->background == NULL) {
@@ -32,24 +100,40 @@ static void update_background(struct output *output) {
 	wlr_scene_node_set_enabled(&output->background->node, options->background_enabled);
 }
 
+static void size_output_rect(struct output *output, struct wlr_scene_rect *rect) {
+	if (rect != NULL) {
+		int width, height;
+		wlr_output_effective_resolution(output->device, &width, &height);
+		wlr_scene_rect_set_size(rect, width, height);
+		wlr_scene_node_set_position(&rect->node, output->scene_output->x, output->scene_output->y);
+	}
+}
+
 static void handle_frame(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct output *output = wl_container_of(listener, output, frame);
-	if (output->background != NULL) {
-		int width, height;
-		wlr_output_effective_resolution(output->device, &width, &height);
-		wlr_scene_rect_set_size(output->background, width, height);
-		wlr_scene_node_set_position(&output->background->node, output->scene_output->x, output->scene_output->y);
-	}
-
+	struct server *server = output->server;
+	size_output_rect(output, output->background);
 	struct timespec now;
 	bool have_time = clock_gettime(CLOCK_MONOTONIC, &now) == 0;
 	uint64_t timestamp = have_time ? animation_time(&now) : 0;
-	bool active = view_effects_frame(output->server, output->device, timestamp);
-	active |= effects_frame(output->server, output->device, timestamp);
+	bool active = false;
+	if (server->locked) {
+		size_output_rect(output, output->lock_blank);
+		if (output->lock_waiting && !output->lock_submitted) {
+			output->lock_commit_seq = output->device->commit_seq + 1;
+			output->lock_submitted = true;
+		}
+	} else {
+		active = view_effects_frame(server, output->device, timestamp);
+		active |= effects_frame(server, output->device, timestamp);
+	}
 
 	if (!wlr_scene_output_commit(output->scene_output, NULL)) {
 		wlr_log(WLR_ERROR, "Unable to commit a frame on %s", output->device->name);
+		if (server->locked && output->lock_waiting) {
+			output->lock_submitted = false;
+		}
 	} else if (have_time) {
 		wlr_scene_output_send_frame_done(output->scene_output, &now);
 	}
@@ -73,14 +157,21 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	struct output *output = wl_container_of(listener, output, destroy);
 	struct server *server = output->server;
 	wl_list_remove(&output->frame.link);
+	wl_list_remove(&output->present.link);
 	wl_list_remove(&output->request_state.link);
 	wl_list_remove(&output->destroy.link);
 	wl_list_remove(&output->link);
+	layer_output_removed(server, output->device);
+	workspace_output_removed(server, output->device);
 	view_output_removed(server, output->device);
 	if (output->background != NULL) {
 		wlr_scene_node_destroy(&output->background->node);
 	}
+	if (output->lock_blank != NULL) {
+		wlr_scene_node_destroy(&output->lock_blank->node);
+	}
 	free(output);
+	lock_maybe_ack(server);
 	if (server->nested && !server->stopping && wl_list_empty(&server->outputs)) {
 		wl_display_terminate(server->display);
 	}
@@ -205,13 +296,23 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
 	}
 	wlr_scene_output_layout_add_output(server->scene_layout, layout_output, output->scene_output);
 	const float transparent[4] = {0};
-	output->background = wlr_scene_rect_create(&server->scene->tree, 0, 0, transparent);
+	output->background = wlr_scene_rect_create(server->desktop_layer, 0, 0, transparent);
 	if (output->background != NULL) {
 		wlr_scene_node_lower_to_bottom(&output->background->node);
 		update_background(output);
 	}
+	const float black[4] = {0, 0, 0, 1};
+	output->lock_blank = wlr_scene_rect_create(server->lock_layer, 0, 0, black);
+	if (output->lock_blank != NULL) {
+		wlr_scene_node_lower_to_bottom(&output->lock_blank->node);
+		size_output_rect(output, output->lock_blank);
+	}
+	output->lock_waiting = server->locked;
 	wl_list_insert(&server->outputs, &output->link);
+	workspace_output_added(server, device);
+	view_schedule_layout(server);
 	listen_for(&device->events.frame, &output->frame, handle_frame);
+	listen_for(&device->events.present, &output->present, handle_present);
 	listen_for(&device->events.request_state, &output->request_state, handle_request_state);
 	listen_for(&device->events.destroy, &output->destroy, handle_destroy);
 	wlr_log(WLR_INFO, "Enabled output %s (%dx%d)", device->name, device->width, device->height);
@@ -229,7 +330,19 @@ bool output_init(struct server *server) {
 		wlr_log(WLR_ERROR, "Could not create the output layout and render scene");
 		return false;
 	}
-	if (!effects_init(server)) {
+	server->desktop_layer = wlr_scene_tree_create(&server->scene->tree);
+	if (server->desktop_layer == NULL) {
+		return false;
+	}
+	server->shell_layers[0] = wlr_scene_tree_create(server->desktop_layer);
+	server->shell_layers[1] = wlr_scene_tree_create(server->desktop_layer);
+	if (server->shell_layers[0] == NULL || server->shell_layers[1] == NULL || !effects_init(server)) {
+		return false;
+	}
+	server->shell_layers[2] = wlr_scene_tree_create(server->desktop_layer);
+	server->fullscreen_layer = wlr_scene_tree_create(server->desktop_layer);
+	server->shell_layers[3] = wlr_scene_tree_create(server->desktop_layer);
+	if (server->shell_layers[2] == NULL || server->fullscreen_layer == NULL || server->shell_layers[3] == NULL) {
 		return false;
 	}
 	listen_for(&server->backend->events.new_output, &server->new_output, handle_new_output);

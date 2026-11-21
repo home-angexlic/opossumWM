@@ -204,12 +204,12 @@ bool effects_configure(struct server *server, const struct effect_options *optio
 
 bool effects_init(struct server *server) {
 	wl_list_init(&server->ghosts);
-	server->view_layer = wlr_scene_tree_create(&server->scene->tree);
+	server->view_layer = wlr_scene_tree_create(server->desktop_layer);
 	if (server->view_layer == NULL) {
 		wlr_log(WLR_ERROR, "Could not create the window scene layer");
 		return false;
 	}
-	server->ghost_layer = wlr_scene_tree_create(&server->scene->tree);
+	server->ghost_layer = wlr_scene_tree_create(server->desktop_layer);
 	if (server->ghost_layer == NULL) {
 		wlr_log(WLR_ERROR, "Could not create the animation scene layer");
 		return false;

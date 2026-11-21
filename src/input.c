@@ -7,6 +7,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_idle_notify_v1.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_pointer.h>
@@ -35,7 +36,7 @@ struct input_pointer {
 
 void input_focus_surface(struct server *server, struct wlr_surface *surface) {
 	struct input_keyboard *keyboard = server->active_keyboard;
-	if (surface == NULL || keyboard == NULL) {
+	if (surface == NULL || keyboard == NULL || !lock_allows_surface(server, surface)) {
 		wlr_seat_keyboard_notify_clear_focus(server->seat);
 		return;
 	}
@@ -49,6 +50,22 @@ void input_focus_surface(struct server *server, struct wlr_surface *surface) {
 		}
 	}
 	wlr_seat_keyboard_notify_enter(server->seat, surface, keys, count, &keyboard->device->modifiers);
+}
+
+void input_reset_focus(struct server *server) {
+	struct input_keyboard *keyboard;
+	wl_list_for_each(keyboard, &server->keyboards, link) {
+		for (size_t i = 0; i < keyboard->device->num_keycodes; ++i) {
+			uint32_t code = keyboard->device->keycodes[i];
+			if (code < KEY_CNT) {
+				keyboard->consumed[code] = true;
+			}
+		}
+	}
+	wlr_seat_keyboard_end_grab(server->seat);
+	wlr_seat_pointer_end_grab(server->seat);
+	wlr_seat_keyboard_clear_focus(server->seat);
+	input_cancel_pointer_grab(server);
 }
 
 static void update_capabilities(struct server *server) {
@@ -87,8 +104,11 @@ static bool execute_binding(struct server *server, const struct binding *binding
 	case BIND_EXEC: server_shell(binding->command); break;
 	case BIND_TERMINAL: spawn_terminal(); break;
 	case BIND_LAUNCHER: {
-		char *const command[] = {"wofi", "--normal-window", "--show", "drun", NULL};
-		server_spawn(command);
+		char *const command[] = {"fuzzel", NULL};
+		if (!server_spawn(command)) {
+			char *const fallback[] = {"wofi", "--normal-window", "--show", "drun", NULL};
+			server_spawn(fallback);
+		}
 		break;
 	}
 	case BIND_FOCUS_NEXT: view_focus_next(server); break;
@@ -146,6 +166,7 @@ static void handle_key(struct wl_listener *listener, void *data) {
 	struct input_keyboard *keyboard = wl_container_of(listener, keyboard, key);
 	struct wlr_keyboard_key_event *event = data;
 	struct server *server = keyboard->server;
+	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
 	activate_keyboard(server, keyboard);
 	if (event->keycode < KEY_CNT) {
 		if (keyboard->consumed[event->keycode]) {
@@ -154,7 +175,7 @@ static void handle_key(struct wl_listener *listener, void *data) {
 			}
 			return;
 		}
-		if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED && run_binding(keyboard, event->keycode)) {
+		if (!server->locked && event->state == WL_KEYBOARD_KEY_STATE_PRESSED && run_binding(keyboard, event->keycode)) {
 			return;
 		}
 	}
@@ -216,7 +237,13 @@ static void add_keyboard(struct server *server, struct wlr_input_device *device)
 	if (server->active_keyboard == NULL) {
 		activate_keyboard(server, keyboard);
 		update_capabilities(server);
-		view_focus(server, server->focused_view);
+		if (server->locked) {
+			input_focus_surface(server, lock_keyboard_surface(server));
+		} else if (server->focused_layer != NULL) {
+			input_focus_surface(server, layer_keyboard_surface(server));
+		} else {
+			view_focus(server, server->focused_view);
+		}
 	}
 }
 
@@ -265,9 +292,9 @@ static void route_pointer(struct server *server, uint32_t time, bool moved) {
 		return;
 	}
 	double x = server->cursor->x, y = server->cursor->y;
-	if (server->pointer_view != NULL && !wlr_seat_pointer_has_grab(server->seat)) {
+	if (server->pointer_grab && !wlr_seat_pointer_has_grab(server->seat)) {
 		struct wlr_surface *grabbed = server->seat->pointer_state.focused_surface;
-		if (grabbed != NULL && grabbed->mapped) {
+		if (grabbed != NULL && grabbed->mapped && lock_allows_surface(server, grabbed)) {
 			wlr_seat_pointer_notify_motion(server->seat, time,
 				x - server->pointer_origin_x, y - server->pointer_origin_y);
 			return;
@@ -296,6 +323,7 @@ static void route_pointer(struct server *server, uint32_t time, bool moved) {
 
 void input_cancel_pointer_grab(struct server *server) {
 	server->pointer_view = NULL;
+	server->pointer_grab = false;
 	wlr_seat_pointer_notify_clear_focus(server->seat);
 }
 
@@ -329,6 +357,7 @@ static void handle_motion(struct wl_listener *listener, void *data) {
 	if (wlr_input_device_is_wl(&event->pointer->base)) {
 		return;
 	}
+	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
 	wlr_cursor_move(server->cursor, &event->pointer->base, event->delta_x, event->delta_y);
 	route_pointer(server, event->time_msec, true);
 }
@@ -336,6 +365,7 @@ static void handle_motion(struct wl_listener *listener, void *data) {
 static void handle_absolute_motion(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, motion_absolute);
 	struct wlr_pointer_motion_absolute_event *event = data;
+	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
 	wlr_cursor_warp_absolute(server->cursor, &event->pointer->base, event->x, event->y);
 	route_pointer(server, event->time_msec, true);
 }
@@ -343,6 +373,7 @@ static void handle_absolute_motion(struct wl_listener *listener, void *data) {
 static void handle_button(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, button);
 	struct wlr_pointer_button_event *event = data;
+	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
 	struct wlr_seat_pointer_state *pointer = &server->seat->pointer_state;
 
 	if (server->blocked_button != 0) {
@@ -362,17 +393,21 @@ static void handle_button(struct wl_listener *listener, void *data) {
 		struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(server->seat);
 		const struct binding *binding = config_binding(&server->config, true,
 			binding_modifiers(keyboard), event->button);
-		if (binding != NULL && execute_binding(server, binding, view)) {
+		if (!server->locked && binding != NULL && execute_binding(server, binding, view)) {
 			server->blocked_button = event->button;
 			wlr_seat_pointer_notify_clear_focus(server->seat);
 			return;
 		}
-		if (view != NULL && surface != NULL) {
+		if (surface != NULL) {
 			wlr_seat_pointer_notify_enter(server->seat, surface, sx, sy);
-			view_focus(server, view);
+			layer_pointer_focus(server, surface);
+			if (view != NULL) {
+				view_focus(server, view);
+			}
 			server->pointer_origin_x = server->cursor->x - sx;
 			server->pointer_origin_y = server->cursor->y - sy;
 			server->pointer_view = view;
+			server->pointer_grab = true;
 		} else {
 			wlr_seat_pointer_notify_clear_focus(server->seat);
 		}
@@ -381,6 +416,7 @@ static void handle_button(struct wl_listener *listener, void *data) {
 	if (event->state == WL_POINTER_BUTTON_STATE_RELEASED && pointer->button_count == 0) {
 		wlr_seat_pointer_notify_frame(server->seat);
 		server->pointer_view = NULL;
+		server->pointer_grab = false;
 		view_end_drag(server, true);
 		route_pointer(server, event->time_msec, false);
 	}
@@ -389,6 +425,7 @@ static void handle_button(struct wl_listener *listener, void *data) {
 static void handle_axis(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, axis);
 	struct wlr_pointer_axis_event *event = data;
+	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
 	wlr_seat_pointer_notify_axis(server->seat, event->time_msec, event->orientation,
 		event->delta, event->delta_discrete, event->source, event->relative_direction);
 }
@@ -403,6 +440,7 @@ static void handle_pointer_focus(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct server *server = wl_container_of(listener, server, pointer_focus);
 	server->pointer_view = NULL;
+	server->pointer_grab = false;
 	wlr_cursor_set_xcursor(server->cursor, server->cursor_theme, "default");
 }
 
@@ -418,7 +456,9 @@ static void handle_request_cursor(struct wl_listener *listener, void *data) {
 static void handle_request_selection(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, request_selection);
 	struct wlr_seat_request_set_selection_event *event = data;
-	wlr_seat_set_selection(server->seat, event->source, event->serial);
+	if (!server->locked) {
+		wlr_seat_set_selection(server->seat, event->source, event->serial);
+	}
 }
 
 bool input_init(struct server *server) {

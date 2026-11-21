@@ -13,10 +13,15 @@
 - Evaluate optional 3D-inspired effects after profiling regular transitions on physical GPUs.
 - Add gradient borders with rounded-corner support. The current theme system supports solid RGBA borders and configurable shadows.
 - Verify SceneFX rounding, blur tuning, damage behavior, and integrated-GPU performance on physical hardware. Build verification and Pixman smoke tests run on Arch.
-- Add minimize and restore transitions once minimization is implemented. Add bar indicator colors and blur for shell surfaces once there are compatible shell surfaces.
+- Add minimize and restore transitions once minimization is implemented. Add compositor theme integration and blur for shell surfaces.
 
-## Phase 5 and Phase 6
+## Phase 5 follow-up
 
-- Add desktop protocols for panels, layer-shell launchers, notifications, wallpapers, screenshots, locking, and idle management. The regular-window Wofi launcher can already be used as an optional dependency.
-- Add screen sharing and portal integration, PipeWire session integration, optional XWayland, and a Wayland display-manager session entry. Verify application compatibility after those paths are usable.
+- Test Steam and Vesktop directly and expand XWayland coverage to games and more X11 toolkits.
+- Verify the display-manager session, Swaylock authentication, suspend and resume, and multi-display sharing on physical hardware.
+- Add individual-window sharing, idle inhibition, and output power management.
+- Add window list and taskbar integration, plus support for blur and theme accents on panel surfaces.
+
+## Phase 6
+
 - Profile idle CPU, RAM, frame pacing, and latency against repeatable workloads on physical GPUs. Test the low-effects and GPU presets under load.

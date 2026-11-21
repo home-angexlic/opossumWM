@@ -14,7 +14,14 @@
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_ext_image_capture_source_v1.h>
+#include <wlr/types/wlr_ext_image_copy_capture_v1.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
+#include <wlr/types/wlr_idle_notify_v1.h>
+#include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_viewporter.h>
+#include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
 #include "server.h"
 
@@ -142,22 +149,41 @@ static bool setup(struct server *server, struct wl_event_loop *loop) {
 		return false;
 	}
 	if (!wlr_renderer_init_wl_display(server->renderer, server->display) ||
-			!wlr_compositor_create(server->display, 6, server->renderer) ||
+			!(server->compositor = wlr_compositor_create(server->display, 6, server->renderer)) ||
 			!wlr_subcompositor_create(server->display) ||
 			!wlr_data_device_manager_create(server->display)) {
 		wlr_log(WLR_ERROR, "Could not initialize the Wayland core protocols");
 		return false;
 	}
-	return output_init(server) && input_init(server) && view_init(server);
+	if (!output_init(server) || !input_init(server) || !view_init(server)) {
+		return false;
+	}
+	server->idle_notifier = wlr_idle_notifier_v1_create(server->display);
+	if (server->idle_notifier == NULL || !layer_init(server) || !workspaces_init(server) ||
+			!lock_init(server) ||
+			!wlr_xdg_output_manager_v1_create(server->display, server->output_layout) ||
+			!wlr_viewporter_create(server->display) ||
+			!wlr_fractional_scale_manager_v1_create(server->display, 1) ||
+			!wlr_ext_output_image_capture_source_manager_v1_create(server->display, 1) ||
+			!wlr_ext_image_copy_capture_manager_v1_create(server->display, 1) ||
+			!wlr_screencopy_manager_v1_create(server->display)) {
+		wlr_log(WLR_ERROR, "Could not initialize desktop shell protocols");
+		return false;
+	}
+	return true;
 }
 
 static void finish(struct server *server) {
 	server->stopping = true;
+	view_stop_xwayland(server);
 	wl_display_destroy_clients(server->display);
 	if (server->backend != NULL) {
 		wlr_backend_destroy(server->backend);
 	}
 	view_finish(server);
+	layer_finish(server);
+	workspaces_finish(server);
+	lock_finish(server);
 	input_finish(server);
 	output_finish(server);
 	wl_display_destroy(server->display);
@@ -199,6 +225,7 @@ enum effect_option {
 	OPT_BLUR_STRENGTH,
 	OPT_CONFIG,
 	OPT_CHECK_CONFIG,
+	OPT_XWAYLAND,
 };
 
 static void usage(FILE *stream, const char *program) {
@@ -206,6 +233,7 @@ static void usage(FILE *stream, const char *program) {
 	fputs("  --nested, -n       Run inside an existing Wayland session (default)\n"
 		"  --tty, -t          Start a direct DRM/libinput session from a Linux VT\n"
 		"  --outputs N        Open 1 to 8 nested output windows\n"
+		"  --xwayland         Enable the optional X11 application server\n"
 		"  --startup, -s      Run a shell command on the new Wayland display\n"
 		"  --config PATH      Use a specific TOML configuration file\n"
 		"  --check-config     Validate configuration and exit without a display\n"
@@ -235,6 +263,7 @@ int main(int argc, char **argv) {
 		{"startup", required_argument, NULL, 's'},
 		{"config", required_argument, NULL, OPT_CONFIG},
 		{"check-config", no_argument, NULL, OPT_CHECK_CONFIG},
+		{"xwayland", no_argument, NULL, OPT_XWAYLAND},
 		{"animation-ms", required_argument, NULL, OPT_ANIMATION_MS},
 		{"no-animations", no_argument, NULL, OPT_NO_ANIMATIONS},
 		{"animation-curve", required_argument, NULL, OPT_ANIMATION_CURVE},
@@ -254,7 +283,7 @@ int main(int argc, char **argv) {
 	bool nested = false, tty = false;
 	char *startup = NULL;
 	const char *explicit_config = NULL;
-	bool check_config = false;
+	bool check_config = false, xwayland = false;
 	int outputs = 1;
 	bool outputs_set = false;
 	enum wlr_log_importance verbosity = WLR_INFO;
@@ -282,6 +311,7 @@ int main(int argc, char **argv) {
 		case 's': startup = optarg; break;
 		case OPT_CONFIG: explicit_config = optarg; break;
 		case OPT_CHECK_CONFIG: check_config = true; break;
+		case OPT_XWAYLAND: xwayland = true; break;
 		case OPT_ANIMATION_MS:
 			number = parse_range(optarg, 0, 2000);
 			if (number < 0) {
@@ -428,8 +458,12 @@ int main(int argc, char **argv) {
 	}
 	if (setenv("WAYLAND_DISPLAY", socket, 1) != 0 ||
 			unsetenv("WAYLAND_SOCKET") != 0 || unsetenv("DISPLAY") != 0 ||
-			setenv("XDG_SESSION_TYPE", "wayland", 1) != 0) {
+			setenv("XDG_SESSION_TYPE", "wayland", 1) != 0 ||
+			setenv("XDG_CURRENT_DESKTOP", "opossumwm", 1) != 0) {
 		wlr_log_errno(WLR_ERROR, "Could not set the client environment");
+		goto cleanup;
+	}
+	if (xwayland && !view_enable_xwayland(&server)) {
 		goto cleanup;
 	}
 
