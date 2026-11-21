@@ -25,6 +25,7 @@
 #include <wlr/types/wlr_viewporter.h>
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
+#include "capture.h"
 #include "server.h"
 
 extern char **environ;
@@ -162,7 +163,7 @@ static bool setup(struct server *server, struct wl_event_loop *loop) {
 	}
 	server->idle_notifier = wlr_idle_notifier_v1_create(server->display);
 	if (server->idle_notifier == NULL || !layer_init(server) || !workspaces_init(server) ||
-			!lock_init(server) ||
+			!lock_init(server) || !capture_init(server) ||
 			!wlr_xdg_output_manager_v1_create(server->display, server->output_layout) ||
 			!wlr_viewporter_create(server->display) ||
 			!wlr_fractional_scale_manager_v1_create(server->display, 1) ||
@@ -195,6 +196,7 @@ static void finish(struct server *server) {
 	server->stopping = true;
 	view_stop_xwayland(server);
 	wl_display_destroy_clients(server->display);
+	capture_finish(server);
 	if (server->backend != NULL) {
 		wlr_backend_destroy(server->backend);
 	}

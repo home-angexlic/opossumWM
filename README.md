@@ -1,6 +1,6 @@
 # opossumWM
 
-opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.6.0 adds frame profiling, allocates effects on demand, and documents portal compatibility. An optional SceneFX build adds GPU rounded corners and background blur.
+opossumWM is an MIT-licensed Wayland compositor for Linux. The Arch package supports sharing monitors and individual windows through xdg-desktop-portal-wlr 0.9.0. An optional SceneFX build adds GPU rounded corners and background blur.
 
 ## Requirements
 

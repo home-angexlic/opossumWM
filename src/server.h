@@ -60,6 +60,8 @@ struct server {
 
 	struct wl_list outputs;
 	struct wl_list views;
+	struct wl_list capture_windows;
+	struct wlr_ext_foreign_toplevel_list_v1 *capture_toplevels;
 	struct wl_list keyboards;
 	struct wl_list pointers;
 	struct wl_list layers;
@@ -93,6 +95,7 @@ struct server {
 	struct wl_listener new_output;
 	struct wl_listener new_input;
 	struct wl_listener new_toplevel;
+	struct wl_listener capture_request;
 	struct wl_listener new_popup;
 	struct wl_listener new_layer_surface;
 	struct wl_listener workspace_commit;

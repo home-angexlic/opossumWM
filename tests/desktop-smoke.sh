@@ -77,6 +77,23 @@ done
 test -S "$XDG_RUNTIME_DIR/opossum-qahost"
 flags=(--nested --verbose --no-animations)
 if [[ ${OPOSSUM_TEST_XWAYLAND:-0} == 1 ]]; then flags+=(--xwayland); fi
+if [[ ${OPOSSUM_TEST_PORTAL:-0} == 1 ]]; then
+	cat >"$log/capture.toml" <<'TOML'
+[[rules]]
+app_id = "proof.capture"
+width = 650
+height = 420
+x = 200
+y = 100
+[[rules]]
+app_id = "proof.overlay"
+width = 480
+height = 330
+x = 250
+y = 140
+TOML
+	flags+=(--config "$log/capture.toml")
+fi
 WAYLAND_DISPLAY=opossum-qahost WLR_RENDERER=pixman "$wm" "${flags[@]}" \
 	--startup "$log/terminal" >"$log/wm.stdout" 2>"$log/wm.log" &
 wm_pid=$!
@@ -89,10 +106,40 @@ host_windows=$(xdotool search --onlyvisible --class weston)
 window=${host_windows%%$'\n'*}
 xdotool windowfocus "$window" mousemove --window "$window" 540 400
 
+start_shared_window() {
+	foot -c /dev/null -a proof.capture -T 'Shared window smoke test' -o colors-dark.background=253e5b \
+		sh -c 'i=0; while :; do i=$((i+1)); printf "\rWindow update %03d" "$i"; sleep .12; done' &
+	shared_pid=$!
+	pids+=("$shared_pid")
+}
+
+start_window_share() {
+	local ready_path=$1
+	python "$project/tests/portal-smoke.py" "$log/portal-stream" window "$ready_path" &
+	portal_pid=$!
+	pids+=("$portal_pid")
+	for ((i=0; i<140; ++i)); do
+		[[ -e $ready_path ]] && return
+		kill -0 "$portal_pid" 2>/dev/null || break
+		sleep 0.1
+	done
+	echo 'Selected window did not begin sharing' >&2
+	return 1
+}
+
 if [[ ${OPOSSUM_TEST_PORTAL:-0} == 1 ]]; then
 	mkdir "$XDG_CONFIG_HOME/xdg-desktop-portal" "$XDG_CONFIG_HOME/xdg-desktop-portal-wlr"
 	cp "$project/packaging/session/opossumwm-portals.conf" "$XDG_CONFIG_HOME/xdg-desktop-portal/"
-	printf '[screencast]\nchooser_type=none\noutput_name=WL-1\n' >"$XDG_CONFIG_HOME/xdg-desktop-portal-wlr/config"
+	cat >"$log/choose-source" <<'CHOOSER'
+#!/bin/sh
+awk '
+	/^Monitor: WL-1/ { monitor = $0 }
+	/^Window: Shared window smoke test / { window = $0 }
+	END { if (window) print window; else if (monitor) print monitor }
+'
+CHOOSER
+	chmod +x "$log/choose-source"
+	printf '[screencast]\nchooser_type=dmenu\nchooser_cmd=%s\n' "$log/choose-source" >"$XDG_CONFIG_HOME/xdg-desktop-portal-wlr/config"
 	pipewire >"$log/pipewire.log" 2>&1 &
 	pids+=("$!")
 	for ((i=0; i<90; ++i)); do
@@ -107,17 +154,33 @@ if [[ ${OPOSSUM_TEST_PORTAL:-0} == 1 ]]; then
 		pids+=("$!")
 		gdbus wait --session --timeout 5 org.freedesktop.impl.portal.desktop.wlr
 	fi
-	python "$project/tests/portal-smoke.py" "$log/video.raw" &
-	portal_pid=$!
-	pids+=("$portal_pid")
-	# Damage-driven capture needs visible updates while the portal consumer is connected.
-	for ((i=0; i<150; ++i)); do
-		if ! kill -0 "$portal_pid" 2>/dev/null; then break; fi
-		xdotool type --delay 1 "Portal capture $i"
-		xdotool key Return
-		sleep 0.15
+	cc -Wall -Wextra -Werror "$project/tests/portal-stream.c" -o "$log/portal-stream" \
+		$(pkg-config --cflags --libs libpipewire-0.3)
+	for trial in 1 2; do
+		python "$project/tests/portal-smoke.py" "$log/portal-stream" monitor &
+		portal_pid=$!
+		pids+=("$portal_pid")
+		# Damage-driven monitor capture needs desktop updates while the consumer is connected.
+		for ((i=0; i<115; ++i)); do
+			if ! kill -0 "$portal_pid" 2>/dev/null; then break; fi
+			xdotool type --delay 1 "Portal capture $trial $i"
+			xdotool key Return
+			sleep 0.15
+		done
+		wait "$portal_pid"
 	done
+	start_shared_window
+	wait_log "$log/wm.log" 'Mapped proof.capture'
+	foot -c /dev/null -a proof.overlay -T 'Unrelated window' -o colors-dark.background=a42149 sleep infinity &
+	overlay_pid=$!
+	pids+=("$overlay_pid")
+	wait_log "$log/wm.log" 'Mapped proof.overlay'
+	start_window_share "$log/window-shared"
+	kill "$shared_pid"
 	wait "$portal_pid"
+	echo 'PASS: closing the selected window stops sharing'
+	kill "$overlay_pid"
+	wait "$overlay_pid" "$shared_pid" || true
 fi
 
 WAYLAND_DEBUG=client waybar -c "$examples/waybar.jsonc" -s "$examples/waybar.css" >"$log/bar.log" 2>&1 &
@@ -248,7 +311,17 @@ if [[ -n ${OPOSSUM_TEST_LOCK_PASSWORD_FILE:-} ]]; then
 	echo 'PASS: Swaylock authenticates through PAM and restores application focus'
 fi
 
+if [[ ${OPOSSUM_TEST_PORTAL:-0} == 1 ]]; then
+	start_shared_window
+	wait_log "$log/wm.log" 'Mapped proof.capture' 2
+	xdotool key super+shift+2
+	start_window_share "$log/hidden-window-shared"
+fi
 start_lock
+if [[ ${OPOSSUM_TEST_PORTAL:-0} == 1 ]]; then
+	wait "$portal_pid"
+	echo 'PASS: a window on another workspace keeps sharing until the session locks'
+fi
 grim -t ppm "$log/locked.ppm"
 xdotool mousemove --window "$window" 450 400 click 1 key super+shift+Escape
 kill -0 "$wm_pid"

@@ -17,10 +17,10 @@
 
 - Verify Steam login and game launch on a kernel with 32-bit x86 support. Verify Vesktop login and screen sharing in a call. A nested Arch run reached the Discord sign-in screen on native Wayland. Expand XWayland coverage to games and more X11 toolkits.
 - Verify the display-manager session, Swaylock authentication, suspend and resume, and multi-display sharing on physical hardware.
-- Add individual-window sharing, idle inhibition, and output power management.
+- Add idle inhibition and output power management.
 - Add window list and taskbar integration, plus support for blur and theme accents on panel surfaces.
 
 ## Phase 6
 
 - Use the nested benchmark and frame tracing workflow to profile idle CPU, RAM, frame pacing, and latency on physical GPUs. Test the low-effects and GPU presets under load.
-- Investigate sustained PipeWire output sharing on Pixman and repeat full-session capture on physical GPUs and multiple monitors. Nested tests reproduced a capture disconnect with xdg-desktop-portal-wlr 0.8.4 and a later buffer stall on some runs with 0.9.0.
+- Verify monitor and window sharing with xdg-desktop-portal-wlr 0.9.0 or later on physical GPUs and across multiple monitors. Investigate the earlier stalls with the GStreamer PipeWire consumer.

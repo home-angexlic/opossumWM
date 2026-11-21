@@ -14,6 +14,7 @@
 #include <wlr/xwayland.h>
 #include <wlr/xwayland/shell.h>
 #endif
+#include "capture.h"
 #include "server.h"
 
 enum view_mode {
@@ -34,6 +35,7 @@ struct view {
 	bool unmanaged;
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_tree *content;
+	struct capture_window *capture;
 	struct window_style style;
 	struct animation motion, focus_motion;
 	struct appearance visual, from;
@@ -53,6 +55,7 @@ struct view {
 	struct wl_listener destroy;
 	struct wl_listener request_maximize;
 	struct wl_listener request_fullscreen;
+	struct wl_listener set_title, set_app_id;
 };
 
 struct popup {
@@ -97,6 +100,18 @@ static const char *view_title(struct view *view) {
 	}
 #endif
 	return view->toplevel->title;
+}
+
+static void handle_set_title(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct view *view = wl_container_of(listener, view, set_title);
+	capture_window_update(view->capture, view_title(view), view_app_id(view));
+}
+
+static void handle_set_app_id(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct view *view = wl_container_of(listener, view, set_app_id);
+	capture_window_update(view->capture, view_title(view), view_app_id(view));
 }
 
 static void activate_view(struct view *view, bool active) {
@@ -937,6 +952,8 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 	set_mode(view, mode);
 	view_focus(server, view);
 	const char *app_id = view_app_id(view);
+	view->capture = capture_window_open(server, view->surface,
+		view->toplevel != NULL ? view->toplevel->base : NULL, view_title(view), app_id);
 	wlr_log(WLR_DEBUG, "Mapped %s", app_id != NULL ? app_id : "a window");
 }
 
@@ -984,6 +1001,8 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 		return;
 	}
 	struct server *server = view->server;
+	capture_window_close(view->capture);
+	view->capture = NULL;
 	if (server->drag_view == view) {
 		view_end_drag(server, false);
 	}
@@ -1088,6 +1107,8 @@ static void handle_request_resize(struct wl_listener *listener, void *data) {
 static void handle_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, destroy);
+	wl_list_remove(&view->set_title.link);
+	wl_list_remove(&view->set_app_id.link);
 	wl_list_remove(&view->request_move.link);
 	wl_list_remove(&view->request_resize.link);
 	wl_list_remove(&view->map.link);
@@ -1145,6 +1166,8 @@ static void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	toplevel->base->data = view->tree;
 
 	listen_for(&toplevel->events.destroy, &view->destroy, handle_destroy);
+	listen_for(&toplevel->events.set_title, &view->set_title, handle_set_title);
+	listen_for(&toplevel->events.set_app_id, &view->set_app_id, handle_set_app_id);
 	listen_for(&toplevel->events.request_move, &view->request_move, handle_request_move);
 	listen_for(&toplevel->events.request_resize, &view->request_resize, handle_request_resize);
 	listen_for(&toplevel->events.request_maximize, &view->request_maximize, handle_request_maximize);
@@ -1188,6 +1211,8 @@ static void x11_dissociate(struct wl_listener *listener, void *data) {
 static void x11_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, destroy);
+	wl_list_remove(&view->set_title.link);
+	wl_list_remove(&view->set_app_id.link);
 	if (view->surface != NULL) {
 		x11_dissociate(&view->dissociate, NULL);
 	}
@@ -1293,6 +1318,8 @@ static void handle_new_xwayland_surface(struct wl_listener *listener, void *data
 	listen_for(&surface->events.associate, &view->associate, x11_associate);
 	listen_for(&surface->events.dissociate, &view->dissociate, x11_dissociate);
 	listen_for(&surface->events.destroy, &view->destroy, x11_destroy);
+	listen_for(&surface->events.set_title, &view->set_title, handle_set_title);
+	listen_for(&surface->events.set_class, &view->set_app_id, handle_set_app_id);
 	listen_for(&surface->events.request_configure, &view->request_configure, x11_request_configure);
 	listen_for(&surface->events.set_geometry, &view->set_geometry, x11_set_geometry);
 	listen_for(&surface->events.request_move, &view->request_move, x11_request_move);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open an output through the desktop portal and verify changing PipeWire frames."""
+"""Open a monitor or window through the portal and verify changing PipeWire frames."""
 import os
 import subprocess
 import sys
@@ -11,6 +11,7 @@ SERVICE = "org.freedesktop.portal.Desktop"
 DESKTOP = "/org/freedesktop/portal/desktop"
 SCREENCAST = "org.freedesktop.portal.ScreenCast"
 REQUEST = "org.freedesktop.portal.Request"
+SESSION = "org.freedesktop.portal.Session"
 
 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 unique = bus.get_unique_name()[1:].replace(".", "_")
@@ -54,34 +55,51 @@ def request(method, signature, *args, **settings):
         bus.signal_unsubscribe(subscription)
 
 
+consumer, kind, *ready_path = sys.argv[1:]
+source_type = {"monitor": 1, "window": 2}[kind]
 session = request("CreateSession", "(a{sv})", session_handle_token=("s", "opossum_smoke"))["session_handle"]
+closed = False
+close_loop = GLib.MainLoop()
+
+
+def session_closed(*_):
+    global closed
+    closed = True
+    close_loop.quit()
+
+
+def close_timeout():
+    close_loop.quit()
+    return GLib.SOURCE_REMOVE
+
+
+subscription = bus.signal_subscribe(SERVICE, SESSION, "Closed", session, None,
+                                    Gio.DBusSignalFlags.NONE, session_closed)
 try:
-    request("SelectSources", "(oa{sv})", session, types=("u", 1), cursor_mode=("u", 1))
+    request("SelectSources", "(oa{sv})", session, types=("u", source_type), cursor_mode=("u", 1))
     streams = request("Start", "(osa{sv})", session, "")["streams"]
     assert len(streams) == 1, streams
     node, properties = streams[0]
+    assert properties.get("source_type", source_type) == source_type, properties
     serial = properties.get("pipewire-serial")
-    source = f"target-object={serial}" if serial is not None else f"path={node}"
     response, fds = bus.call_with_unix_fd_list_sync(
         SERVICE, DESKTOP, SCREENCAST, "OpenPipeWireRemote", GLib.Variant("(oa{sv})", (session, {})),
         GLib.VariantType.new("(h)"), Gio.DBusCallFlags.NONE, 10000, None, None)
     fd = fds.get(response.unpack()[0])
     try:
-        target = Path(sys.argv[1])
-        frames = 30
-        # Release PipeWire's shared buffers as soon as the test consumer copies them.
-        subprocess.run(["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", source,
-                        f"num-buffers={frames}", "always-copy=true", "!", "video/x-raw",
-                        "!", "filesink", "enable-last-sample=false", f"location={target}"],
-                       pass_fds=(fd,), check=True, timeout=30)
-        frame_size, remainder = divmod(target.stat().st_size, frames)
-        assert frame_size and not remainder, "Incomplete PipeWire video frames"
-        with target.open("rb") as stream:
-            first = stream.read(frame_size)
-            assert any(stream.read(frame_size) != first for _ in range(frames - 1)), "Static PipeWire stream"
-        print(f"PASS: Desktop portal delivered {frames} PipeWire frames with changing screen content")
+        subprocess.run([consumer, str(fd), str(node), str(serial) if serial is not None else "", kind],
+                       pass_fds=(fd,), check=True, timeout=25)
     finally:
         os.close(fd)
+    if ready_path:
+        Path(ready_path[0]).touch()
+        timer = GLib.timeout_add_seconds(10, close_timeout)
+        close_loop.run()
+        if closed:
+            GLib.source_remove(timer)
+        assert closed, "Portal did not end the selected window's stream"
+        print("PASS: the compositor ended the window's portal session")
 finally:
-    bus.call_sync(SERVICE, session, "org.freedesktop.portal.Session", "Close", None, None,
-                  Gio.DBusCallFlags.NONE, 10000, None)
+    bus.signal_unsubscribe(subscription)
+    if not closed:
+        bus.call_sync(SERVICE, session, SESSION, "Close", None, None, Gio.DBusCallFlags.NONE, 10000, None)

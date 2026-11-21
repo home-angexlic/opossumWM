@@ -88,16 +88,29 @@ Vesktop 1.7.0 opened its setup window and reached the Discord sign-in screen on 
 
 ## Screen sharing and portals
 
-Wayland apps and the compositor start without a portal. Install these packages for portal-based sharing of an output and general GTK desktop dialogs.
+Install PipeWire, the desktop portals, and a chooser for sharing a full monitor or a single window.
 
 ```sh
-sudo pacman -S --needed pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk slurp
+sudo pacman -S --needed pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-gtk fuzzel slurp
 ```
 
-Use the normal PipeWire and WirePlumber user services on Arch. Start opossumWM through the session entry or `opossumwm-session` so D-Bus launches portal backends on the right Wayland socket. The packaged `opossumwm-portals.conf` selects the wlr backend for ScreenCast and Screenshot and GTK for other supported portals.
+Install **xdg-desktop-portal-wlr 0.9.0 or later**. The 0.8.4 Arch package can disconnect during monitor capture and supports monitor sharing only. If your Arch repositories still offer 0.8.4, build the upstream 0.9.0 release using the recipe in this checkout.
 
-Use xdg-desktop-portal-wlr 0.9.0 or later for the nested check. Arch's 0.8.4 backend disconnected after an overlapping capture request. The upstream 0.9.0 backend delivered 30 frames of changing terminal content in repeated runs, with a buffer stall in another run. The test copies shared buffers promptly so it can exercise repeated capture. Sustained sharing on physical hardware and individual-window sharing remain open.
+```sh
+cd packaging/portal-wlr
+makepkg -si
+```
 
-A local Electron WebRTC test using Vesktop 1.7.0's Electron runtime displayed 192 frames over 6.5 seconds from the same portal backend in nested Arch Linux. [View the screen-sharing preview](opossumwm-pipewire-preview.png)
+Open a fresh opossumWM session from your login manager or with `opossumwm-session`. The packaged `opossumwm-portals.conf` routes ScreenCast and Screenshot to the wlr backend. In your app, open the screen-sharing dialog and choose a monitor or window. Apps control which source types they request.
+
+If you already have a custom wlr portal chooser set to `none` or to a monitor-only Slurp command, use a menu chooser. Add these values under `[screencast]` in `${XDG_CONFIG_HOME:-~/.config}/xdg-desktop-portal-wlr/opossumwm`. If the wlr portal is already running, restart it from within opossumWM with `systemctl --user restart xdg-desktop-portal-wlr.service xdg-desktop-portal.service`.
+
+```ini
+[screencast]
+chooser_type=dmenu
+chooser_cmd=fuzzel --dmenu --prompt 'Share: '
+```
+
+Window sharing captures the selected window's contents and subsurfaces, including when another window covers it or it moves to another workspace. Other windows, separate popup surfaces, panels, and the pointer stay out of the capture. Closing the window or locking the session ends its stream.
 
 For portal testing in a nested session, use an isolated D-Bus session so the parent's launcher and portal instances keep their own display environment. See [testing](testing.md).

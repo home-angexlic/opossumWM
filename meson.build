@@ -42,6 +42,7 @@ common_deps += [toml_dep]
 
 sources = [
   'src/main.c',
+  'src/capture.c',
   'src/animation.c',
   'src/config.c',
   'src/effects.c',

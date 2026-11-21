@@ -4,6 +4,7 @@
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_session_lock_v1.h>
 #include <wlr/util/log.h>
+#include "capture.h"
 #include "scene.h"
 #include "server.h"
 
@@ -179,6 +180,7 @@ static void handle_lock(struct wl_listener *listener, void *data) {
 	server->focused_layer = NULL;
 	input_reset_focus(server);
 	server->locked = true;
+	capture_stop_windows(server);
 	server->session_lock = lock;
 	server->lock_ack_pending = true;
 	effects_clear_snapshots(server, NULL);
