@@ -1,0 +1,20 @@
+pkgname=opossumwm
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Native Wayland compositor with a stacked window layout'
+arch=('x86_64')
+license=('MIT')
+depends=('glibc' 'wlroots0.20' 'wayland' 'libxkbcommon')
+makedepends=('meson' 'ninja' 'wayland-protocols')
+optdepends=('foot: default Wayland terminal')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('dc012f12ad1268c5570bce4564534f607cb4e9a2f30b32d22e9753c1dcb14916')
+
+build() {
+  arch-meson "$pkgname-$pkgver" build
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir" --no-rebuild
+}
