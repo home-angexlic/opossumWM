@@ -392,6 +392,21 @@ wait "$wm_pid"
 wm_pid=
 echo "PASS: animation pixels, responsive typing, workspace slide, resize, floating shadow, close fade and idle frame scheduling"
 
+rm -f "$log/alpha.log"
+WLR_RENDERER=pixman "$wm" --nested --verbose --config "$log/effects.toml" \
+	--window-animation scale --startup "$runtime/first" >"$log/scale.stdout" 2>"$log/scale.log" &
+wm_pid=$!
+wait_log "$log/scale.log" 'Mapped proof.first'
+wait_for_frame solid 550 345
+capture_matches background 24 345
+xdotool mousemove --window "$host_window" 550 345 click 1
+wait_log "$log/alpha.log" 'wl_pointer#[0-9]+.button\('
+wait_for_frame solid 24 345
+xdotool key super+shift+Escape
+wait "$wm_pid"
+wm_pid=
+echo "PASS: scaled live surface renders at its animated size and accepts pointer input"
+
 cat >"$log/config.toml" <<'TOML'
 include = ["theme.toml", "rules.toml"]
 [animations]

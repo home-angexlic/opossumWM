@@ -38,7 +38,7 @@
 # enabled = true
 # duration_ms = 180
 # easing = "ease-out"
-# window_open = "slide"
+# window_open = "slide"          # slide, fade, zoom, pop, scale
 # window_close = "slide"
 # workspace = "slide"
 

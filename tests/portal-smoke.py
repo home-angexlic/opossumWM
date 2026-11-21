@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open an output through the desktop portal and read one PipeWire frame."""
+"""Open an output through the desktop portal and verify changing PipeWire frames."""
 import os
 import subprocess
 import sys
@@ -68,11 +68,18 @@ try:
     fd = fds.get(response.unpack()[0])
     try:
         target = Path(sys.argv[1])
-        subprocess.run(["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", source, "num-buffers=1",
-                        "!", "video/x-raw", "!", "filesink", "enable-last-sample=false", f"location={target}"],
-                       pass_fds=(fd,), check=True, timeout=20)
-        assert target.stat().st_size > 0, "Empty PipeWire video frame"
-        print(f"PASS: Desktop portal delivered a PipeWire video frame ({target.stat().st_size} bytes)")
+        frames = 30
+        # Release PipeWire's shared buffers as soon as the test consumer copies them.
+        subprocess.run(["gst-launch-1.0", "-q", "pipewiresrc", f"fd={fd}", source,
+                        f"num-buffers={frames}", "always-copy=true", "!", "video/x-raw",
+                        "!", "filesink", "enable-last-sample=false", f"location={target}"],
+                       pass_fds=(fd,), check=True, timeout=30)
+        frame_size, remainder = divmod(target.stat().st_size, frames)
+        assert frame_size and not remainder, "Incomplete PipeWire video frames"
+        with target.open("rb") as stream:
+            first = stream.read(frame_size)
+            assert any(stream.read(frame_size) != first for _ in range(frames - 1)), "Static PipeWire stream"
+        print(f"PASS: Desktop portal delivered {frames} PipeWire frames with changing screen content")
     finally:
         os.close(fd)
 finally:

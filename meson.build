@@ -12,7 +12,8 @@ xkbcommon = dependency('xkbcommon')
 protocols = dependency('wayland-protocols', version: '>=1.44')
 scanner = find_program('wayland-scanner', native: true)
 cc = meson.get_compiler('c')
-common_deps = [wlroots, wayland_server, xkbcommon, dependency('libdrm'), cc.find_library('m')]
+common_deps = [wlroots, wayland_server, xkbcommon, dependency('libdrm'),
+  dependency('pixman-1'), cc.find_library('m')]
 scenefx = dependency('scenefx-0.5', version: ['>=0.5.0', '<0.6'],
   required: get_option('scenefx'))
 

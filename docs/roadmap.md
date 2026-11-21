@@ -9,15 +9,13 @@
 
 ## Phase 3 and Phase 4 follow-up
 
-- Implement Zoom, Pop, and Scale for real window surfaces and their input regions. Fade and Slide are available for opening, closing, workspace changes, and the scratchpad. Spring and Bounce are easing curves.
-- Evaluate optional 3D-inspired effects after profiling regular transitions on physical GPUs.
 - Add gradient borders with rounded-corner support. The current theme system supports solid RGBA borders and configurable shadows.
 - Verify SceneFX rounding, blur tuning, damage behavior, and integrated-GPU performance on physical hardware. Build verification and Pixman smoke tests run on Arch.
 - Add minimize and restore transitions once minimization is implemented. Add compositor theme integration and blur for shell surfaces.
 
 ## Phase 5 follow-up
 
-- Test Steam and Vesktop directly and expand XWayland coverage to games and more X11 toolkits.
+- Verify Steam login and game launch on a kernel with 32-bit x86 support. Verify Vesktop login and screen sharing in a call. A nested Arch run reached the Discord sign-in screen on native Wayland. Expand XWayland coverage to games and more X11 toolkits.
 - Verify the display-manager session, Swaylock authentication, suspend and resume, and multi-display sharing on physical hardware.
 - Add individual-window sharing, idle inhibition, and output power management.
 - Add window list and taskbar integration, plus support for blur and theme accents on panel surfaces.

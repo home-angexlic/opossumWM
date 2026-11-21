@@ -117,12 +117,14 @@ static void activate_view(struct view *view, bool active) {
 static void style_view(struct view *view) {
 	struct wlr_box geometry = content_geometry(view);
 	effects_window_update(view->server, &view->style, view->content, geometry,
-		view->visual.opacity, view->focus_mix, view->opacity, view->mode == VIEW_NORMAL, view->floating);
+		view->visual.scale, view->visual.opacity, view->focus_mix, view->opacity,
+		view->mode == VIEW_NORMAL, view->floating);
 }
 
 static void apply_visual(struct view *view, struct appearance visual) {
 	struct server *server = view->server;
 	int dx = visual.box.x - view->tree->node.x, dy = visual.box.y - view->tree->node.y;
+	bool scale_changed = view->visual.scale != visual.scale;
 	view->visual = visual;
 	wlr_scene_node_set_position(&view->tree->node, visual.box.x, visual.box.y);
 	if (server->pointer_view == view) {
@@ -130,7 +132,7 @@ static void apply_visual(struct view *view, struct appearance visual) {
 		server->pointer_origin_y += dy;
 	}
 	style_view(view);
-	if (dx != 0 || dy != 0) {
+	if (scale_changed || dx != 0 || dy != 0) {
 		input_refresh_pointer(server);
 	}
 }
@@ -163,7 +165,7 @@ static void set_shown(struct view *view, bool shown) {
 static void animate_geometry(struct view *view, struct wlr_box box, bool changed,
 		enum animation_event event) {
 	struct server *server = view->server;
-	struct appearance target = {.box = box, .opacity = 1};
+	struct appearance target = {.box = box, .opacity = 1, .scale = 1};
 	bool revealing = view->revealing || view->visual.box.width == 0;
 	if (revealing) {
 		event = view->reveal_event;
@@ -182,8 +184,8 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 
 	view->from = view->visual;
 	if (revealing) {
-		view->from = target;
-		view->from.opacity = 0.18f;
+		view->from = appearance_scaled(target, animation_window_scale(settings->style));
+		view->from.opacity = settings->style == STYLE_SCALE ? 1 : 0.18f;
 		int dx, dy;
 		if (event == ANIM_WORKSPACE) {
 			dx = server->workspace_slide_x;
@@ -196,6 +198,9 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 	}
 	view->revealing = false;
 	animation_start(&view->motion, animation_now(), settings);
+	if (revealing && settings->style == STYLE_POP && settings->curve == CURVE_EASE_OUT) {
+		view->motion.curve = CURVE_POP;
+	}
 	apply_visual(view, view->motion.duration != 0 ? view->from : target);
 	if (view->motion.duration != 0) {
 		effects_schedule(view->output);
@@ -217,7 +222,7 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 		}
 		if (view->motion.duration != 0) {
 			double progress = animation_progress(&view->motion, now);
-			struct appearance target = {.box = view->box, .opacity = 1};
+			struct appearance target = {.box = view->box, .opacity = 1, .scale = 1};
 			apply_visual(view, appearance_mix(view->from, target, progress));
 		} else if (focus_changed) {
 			style_view(view);
@@ -317,6 +322,11 @@ struct view *view_at(struct server *server, double x, double y,
 		}
 	}
 	return NULL;
+}
+
+bool view_surface_coords(struct view *view, struct wlr_surface *surface,
+		double x, double y, double *sx, double *sy) {
+	return visible(view) && effects_surface_coords(view->content, surface, x, y, sx, sy);
 }
 
 struct wlr_output *view_placement_output(struct server *server) {
@@ -504,7 +514,7 @@ void view_update_config(struct server *server, const struct config *previous) {
 		view->focus_motion.duration = 0;
 		view->focus_mix = view->focus_target;
 		if (visible(view)) {
-			apply_visual(view, (struct appearance){.box = view->box, .opacity = 1});
+			apply_visual(view, (struct appearance){.box = view->box, .opacity = 1, .scale = 1});
 		}
 	}
 	reflow(server, ANIM_EVENT_COUNT);

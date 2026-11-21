@@ -9,6 +9,7 @@ struct wlr_backend;
 struct wlr_output;
 struct wlr_renderer;
 struct wlr_scene_tree;
+struct wlr_surface;
 
 struct effect_options {
 	struct animation_settings animations[ANIM_EVENT_COUNT];
@@ -31,6 +32,7 @@ struct window_style {
 	struct wlr_scene_buffer *shadow_parts[8];
 #endif
 	struct wlr_box clip;
+	bool scaled;
 };
 
 struct effect_options effects_default_options(void);
@@ -40,8 +42,11 @@ struct wlr_renderer *effects_create_renderer(struct wlr_backend *backend);
 bool effects_init(struct server *server);
 void effects_finish(struct server *server);
 void effects_window_update(struct server *server, struct window_style *style,
-	struct wlr_scene_tree *content, struct wlr_box geometry, float life, float focus, float opacity,
+	struct wlr_scene_tree *content, struct wlr_box geometry, double scale,
+	float life, float focus, float opacity,
 	bool framed, bool floating);
+bool effects_surface_coords(struct wlr_scene_tree *content, struct wlr_surface *surface,
+	double x, double y, double *sx, double *sy);
 void effects_window_buffers(const struct effect_options *options, struct wlr_scene_tree *content,
 	struct wlr_box geometry, float life, float focus, float opacity, bool framed, bool floating);
 void effects_snapshot(struct server *server, struct wlr_output *output,

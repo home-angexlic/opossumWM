@@ -28,12 +28,14 @@ struct ghost {
 	struct wlr_output *output;
 	struct animation motion;
 	int x, y, dx, dy;
+	double target_scale;
 	size_t count, pixels;
 };
 
 struct ghost_part {
 	struct wlr_scene_buffer *buffer;
 	float opacity;
+	int x, y, width, height;
 	struct wl_listener destroy;
 };
 
@@ -257,8 +259,106 @@ static int corner_radius(const struct effect_options *options, struct wlr_box si
 }
 #endif
 
+static struct wlr_box surface_geometry(struct wlr_scene_surface *scene_surface) {
+	struct wlr_surface *surface = scene_surface->surface;
+	/* The pinned wlroots and SceneFX versions keep the effective crop here. */
+	struct wlr_box clip = scene_surface->WLR_PRIVATE.clip;
+	if (wlr_box_empty(&clip)) {
+		return (struct wlr_box){0, 0, surface->current.width, surface->current.height};
+	}
+	clip.width = clip.width < surface->current.width - clip.x ? clip.width : surface->current.width - clip.x;
+	clip.height = clip.height < surface->current.height - clip.y ? clip.height : surface->current.height - clip.y;
+	return clip;
+}
+
+static int scaled_size(int size, double scale) {
+	int pixels = (int)lround(size * scale);
+	return pixels > 0 ? pixels : 1;
+}
+
+static void surface_local_coords(struct wlr_scene_buffer *buffer, struct wlr_box geometry,
+		double *sx, double *sy) {
+	*sx = *sx * geometry.width / buffer->dst_width + geometry.x;
+	*sy = *sy * geometry.height / buffer->dst_height + geometry.y;
+}
+
+static bool scaled_surface_accepts_input(struct wlr_scene_buffer *buffer, double *sx, double *sy) {
+	if (buffer->dst_width <= 0 || buffer->dst_height <= 0) {
+		return false;
+	}
+	struct wlr_scene_surface *scene_surface = wlr_scene_surface_try_from_buffer(buffer);
+	surface_local_coords(buffer, surface_geometry(scene_surface), sx, sy);
+	return wlr_surface_point_accepts_input(scene_surface->surface, *sx, *sy);
+}
+
+struct surface_pick {
+	struct wlr_surface *surface;
+	double x, y, sx, sy;
+	bool found;
+};
+
+static void find_surface_coords(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
+	struct surface_pick *pick = data;
+	struct wlr_scene_surface *scene_surface = wlr_scene_surface_try_from_buffer(buffer);
+	if (scene_surface == NULL || scene_surface->surface != pick->surface ||
+			buffer->dst_width <= 0 || buffer->dst_height <= 0) {
+		return;
+	}
+	pick->sx = pick->x - x;
+	pick->sy = pick->y - y;
+	surface_local_coords(buffer, surface_geometry(scene_surface), &pick->sx, &pick->sy);
+	pick->found = true;
+}
+
+bool effects_surface_coords(struct wlr_scene_tree *content, struct wlr_surface *surface,
+		double x, double y, double *sx, double *sy) {
+	int tx, ty;
+	if (!wlr_scene_node_coords(&content->node, &tx, &ty)) {
+		return false;
+	}
+	struct surface_pick pick = {.surface = surface, .x = x - tx + content->node.x,
+		.y = y - ty + content->node.y};
+	wlr_scene_node_for_each_buffer(&content->node, find_surface_coords, &pick);
+	if (!pick.found) {
+		return false;
+	}
+	*sx = pick.sx;
+	*sy = pick.sy;
+	return true;
+}
+
+static void scale_surface(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
+	struct wlr_scene_surface *scene_surface = wlr_scene_surface_try_from_buffer(buffer);
+	if (scene_surface == NULL) {
+		return;
+	}
+	struct wlr_box geometry = surface_geometry(scene_surface);
+	if (wlr_box_empty(&geometry)) {
+		return;
+	}
+	double scale = *(double *)data;
+	/* Keep surface trees in client coordinates. Only their scene buffers move. */
+	int parent_x = x - buffer->node.x, parent_y = y - buffer->node.y;
+	int left = (int)lround((parent_x + geometry.x) * scale);
+	int top = (int)lround((parent_y + geometry.y) * scale);
+	wlr_scene_node_set_position(&buffer->node, left - parent_x, top - parent_y);
+	wlr_scene_buffer_set_dest_size(buffer, scaled_size(geometry.width, scale), scaled_size(geometry.height, scale));
+	buffer->point_accepts_input = scaled_surface_accepts_input;
+
+	/* The scene's opaque region is in destination pixels. Restore it at rest. */
+	pixman_region32_t opaque;
+	pixman_region32_init(&opaque);
+	if (scale == 1) {
+		pixman_region32_copy(&opaque, &scene_surface->surface->opaque_region);
+		pixman_region32_translate(&opaque, -geometry.x, -geometry.y);
+		pixman_region32_intersect_rect(&opaque, &opaque, 0, 0, geometry.width, geometry.height);
+	}
+	wlr_scene_buffer_set_opaque_region(buffer, &opaque);
+	pixman_region32_fini(&opaque);
+}
+
 void effects_window_update(struct server *server, struct window_style *style,
-		struct wlr_scene_tree *content, struct wlr_box geometry, float life, float focus,
+		struct wlr_scene_tree *content, struct wlr_box geometry, double scale, float life, float focus,
 		float opacity, bool framed, bool floating) {
 	const struct effect_options *options = &server->config.effects;
 	struct wlr_box clip = geometry;
@@ -268,6 +368,14 @@ void effects_window_update(struct server *server, struct window_style *style,
 	if (!wlr_box_equal(&style->clip, &clip)) {
 		style->clip = clip;
 		wlr_scene_subsurface_tree_set_clip(&content->node, &clip);
+	}
+	if (style->scaled || scale != 1) {
+		wlr_scene_node_for_each_buffer(&content->node, scale_surface, &scale);
+		style->scaled = scale != 1;
+		if (!wlr_box_empty(&geometry)) {
+			geometry.width = scaled_size(geometry.width, scale);
+			geometry.height = scaled_size(geometry.height, scale);
+		}
 	}
 	int width = geometry.width, height = geometry.height;
 	if (width <= 0 || height <= 0) {
@@ -500,6 +608,10 @@ static void snapshot_buffer(struct wlr_scene_buffer *source, int x, int y, void 
 		return;
 	}
 	part->opacity = source->opacity;
+	part->x = x;
+	part->y = y;
+	part->width = source->dst_width;
+	part->height = source->dst_height;
 	part->buffer->node.data = part;
 	part->buffer->point_accepts_input = ignore_input;
 	listen_for(&part->buffer->node.events.destroy, &part->destroy, ghost_part_destroy);
@@ -549,6 +661,14 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 	ghost->y = from.box.y;
 	ghost->dx = dx;
 	ghost->dy = dy;
+	ghost->target_scale = 1;
+	double scale = animation_window_scale(settings->style);
+	if (scale != 1) {
+		struct appearance target = appearance_scaled(from, scale);
+		ghost->dx += target.box.x - from.box.x;
+		ghost->dy += target.box.y - from.box.y;
+		ghost->target_scale = scale / from.scale;
+	}
 	wlr_scene_node_set_position(&ghost->tree->node, ghost->x, ghost->y);
 	struct snapshot snapshot = {
 		.ghost = ghost,
@@ -587,12 +707,22 @@ void effects_clear_snapshots(struct server *server, struct wlr_output *output) {
 	}
 }
 
-static void fade_ghost_buffer(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
+struct ghost_frame {
+	double progress, scale;
+};
+
+static void animate_ghost_buffer(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
 	(void)x;
 	(void)y;
 	struct ghost_part *part = buffer->node.data;
-	double progress = *(double *)data;
-	wlr_scene_buffer_set_opacity(buffer, opacity_mix(part->opacity, 0, progress));
+	struct ghost_frame *frame = data;
+	wlr_scene_buffer_set_opacity(buffer, opacity_mix(part->opacity, 0, frame->progress));
+	if (frame->scale != 1 && part->width > 0 && part->height > 0) {
+		wlr_scene_node_set_position(&buffer->node, (int)lround(part->x * frame->scale),
+			(int)lround(part->y * frame->scale));
+		wlr_scene_buffer_set_dest_size(buffer, scaled_size(part->width, frame->scale),
+			scaled_size(part->height, frame->scale));
+	}
 }
 
 bool effects_frame(struct server *server, struct wlr_output *output, uint64_t now) {
@@ -613,7 +743,8 @@ bool effects_frame(struct server *server, struct wlr_output *output, uint64_t no
 		wlr_scene_node_set_position(&ghost->tree->node,
 			ghost->x + (int)lround(ghost->dx * progress),
 			ghost->y + (int)lround(ghost->dy * progress));
-		wlr_scene_node_for_each_buffer(&ghost->tree->node, fade_ghost_buffer, &progress);
+		struct ghost_frame frame = {progress, 1 + (ghost->target_scale - 1) * progress};
+		wlr_scene_node_for_each_buffer(&ghost->tree->node, animate_ghost_buffer, &frame);
 		more = true;
 	}
 	return more;

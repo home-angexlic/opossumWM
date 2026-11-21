@@ -260,7 +260,7 @@ static void usage(FILE *stream, const char *program) {
 		"  --animation-ms N   Duration from 0 to 2000 ms (default 180)\n"
 		"  --no-animations   Disable animations\n"
 		"  --animation-curve ease-out|linear|spring|bounce\n"
-		"  --window-animation slide|fade  Opening and closing style\n"
+		"  --window-animation slide|fade|zoom|pop|scale  Window animation style\n"
 		"  --no-decorations  Disable borders and rounded corners\n"
 		"  --no-shadows      Disable shadows on floating windows\n"
 		"  --inactive-opacity P  Set opacity of unfocused windows (0 to 1)\n"
@@ -354,11 +354,10 @@ int main(int argc, char **argv) {
 			overrides.fields |= OVERRIDE_CURVE;
 			break;
 		case OPT_WINDOW_ANIMATION:
-			if (strcmp(optarg, "slide") != 0 && strcmp(optarg, "fade") != 0) {
+			if (!animation_parse_style(optarg, &overrides.style)) {
 				goto invalid_effect;
 			}
 			overrides.fields |= OVERRIDE_WINDOW_STYLE;
-			overrides.style = strcmp(optarg, "slide") == 0 ? STYLE_SLIDE : STYLE_FADE;
 			break;
 		case OPT_NO_DECORATIONS: overrides.fields |= OVERRIDE_DECORATIONS; break;
 		case OPT_NO_SHADOWS: overrides.fields |= OVERRIDE_SHADOWS; break;

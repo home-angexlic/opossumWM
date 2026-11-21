@@ -309,7 +309,7 @@ static bool read_animation_options(toml_datum_t table, struct animation_settings
 }
 
 static bool read_animation_event(toml_datum_t value, const char *name,
-		struct animation_settings *settings, bool can_slide, bool enabled, double speed) {
+		struct animation_settings *settings, bool can_slide, bool can_scale, bool enabled, double speed) {
 	toml_datum_t style = value;
 	if (value.type == TOML_TABLE) {
 		const char *fields = can_slide ? "enabled duration_ms speed easing stiffness damping style direction" :
@@ -335,12 +335,11 @@ static bool read_animation_event(toml_datum_t value, const char *name,
 		return invalid(value, name, "expected an animation settings table");
 	}
 	if (style.type != TOML_UNKNOWN) {
-		static const char *const names[] = {"slide", "fade"};
-		int choice;
-		if (!read_choice(style, name, names, 2, &choice, "expected slide or fade")) {
-			return false;
+		if (!is_string(style) || !animation_parse_style(style.u.s, &settings->style) ||
+				(!can_scale && animation_window_scale(settings->style) != 1)) {
+			return invalid(style, name, can_scale ?
+				"expected slide, fade, zoom, pop, or scale" : "expected slide or fade");
 		}
-		settings->style = (enum animation_style)choice;
 	}
 	settings->duration_ms = enabled ? (unsigned int)lround(settings->duration_ms / speed) : 0;
 	return true;
@@ -373,7 +372,8 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 		event->stiffness = base.stiffness;
 		event->damping = base.damping;
 		bool can_slide = i == ANIM_OPEN || i == ANIM_CLOSE || i == ANIM_WORKSPACE || i == ANIM_SCRATCHPAD;
-		if (!read_animation_event(toml_get(table, names[i]), names[i], event, can_slide, enabled, speed)) {
+		if (!read_animation_event(toml_get(table, names[i]), names[i], event, can_slide,
+				can_slide && i != ANIM_WORKSPACE, enabled, speed)) {
 			return false;
 		}
 	}

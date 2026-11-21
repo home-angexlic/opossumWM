@@ -110,8 +110,8 @@ if [[ ${OPOSSUM_TEST_PORTAL:-0} == 1 ]]; then
 	python "$project/tests/portal-smoke.py" "$log/video.raw" &
 	portal_pid=$!
 	pids+=("$portal_pid")
-	# PipeWire attaches asynchronously. Keep rendering changes until the consumer receives a frame.
-	for ((i=0; i<100; ++i)); do
+	# Damage-driven capture needs visible updates while the portal consumer is connected.
+	for ((i=0; i<150; ++i)); do
 		if ! kill -0 "$portal_pid" 2>/dev/null; then break; fi
 		xdotool type --delay 1 "Portal capture $i"
 		xdotool key Return

@@ -78,7 +78,13 @@ sudo pacman -S --needed xorg-xwayland xterm
 opossumwm --nested --xwayland --startup xterm
 ```
 
-Use `opossumwm-session --xwayland` for a direct session. The `DISPLAY` environment variable is set for programs started by that session. X11 application rules match the X11 window class in `app_id` and can also match a title. An XTerm smoke test verifies window mapping, typing, and closing. Kitty also launched and received keyboard input using native Wayland. Steam and Vesktop still need individual compatibility testing.
+Use `opossumwm-session --xwayland` for a direct session. The `DISPLAY` environment variable is set for programs started by that session. X11 application rules match the X11 window class in `app_id` and can also match a title. An XTerm smoke test verifies window mapping, typing, and closing. Kitty also launched and received keyboard input using native Wayland.
+
+### Steam and Vesktop on Arch
+
+Install Steam from Arch's `multilib` repository and start it from the launcher or a terminal in a session started with `--xwayland`. The Arch package installed in the test environment. Steam's 32-bit bootstrap could not run because that environment cannot execute 32-bit x86 binaries. The Steam client and games still need testing on a regular Arch installation.
+
+Vesktop 1.7.0 opened its setup window and reached the Discord sign-in screen on native Wayland. Launch with `vesktop --ozone-platform=wayland` to select native Wayland explicitly. The nested test used software rendering, special sandbox flags, and a prefilled Vencord cache to work around test-environment restrictions. Signing in and sharing in an actual call still need testing.
 
 ## Screen sharing and portals
 
@@ -88,6 +94,10 @@ Wayland apps and the compositor start without a portal. Install these packages f
 sudo pacman -S --needed pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk slurp
 ```
 
-Use the normal PipeWire and WirePlumber user services on Arch. Start opossumWM through the session entry or `opossumwm-session` so D-Bus launches portal backends on the right Wayland socket. The packaged `opossumwm-portals.conf` selects the wlr backend for ScreenCast and Screenshot and GTK for other supported portals. An end-to-end Arch smoke check read four frames over PipeWire with the upstream 0.9.0 wlr backend in a nested Pixman session. The packaged 0.8.4 backend occasionally disconnected with an overlapping capture-frame request. Use version 0.9.0 or later for the nested screen-sharing check. Longer capture runs also exposed intermittent PipeWire buffer stalls with 0.9.0. Sustained sharing and individual-window sharing remain open checks.
+Use the normal PipeWire and WirePlumber user services on Arch. Start opossumWM through the session entry or `opossumwm-session` so D-Bus launches portal backends on the right Wayland socket. The packaged `opossumwm-portals.conf` selects the wlr backend for ScreenCast and Screenshot and GTK for other supported portals.
+
+Use xdg-desktop-portal-wlr 0.9.0 or later for the nested check. Arch's 0.8.4 backend disconnected after an overlapping capture request. The upstream 0.9.0 backend delivered 30 frames of changing terminal content in repeated runs, with a buffer stall in another run. The test copies shared buffers promptly so it can exercise repeated capture. Sustained sharing on physical hardware and individual-window sharing remain open.
+
+A local Electron WebRTC test using Vesktop 1.7.0's Electron runtime displayed 192 frames over 6.5 seconds from the same portal backend in nested Arch Linux. [View the screen-sharing preview](opossumwm-pipewire-preview.png)
 
 For portal testing in a nested session, use an isolated D-Bus session so the parent's launcher and portal instances keep their own display environment. See [testing](testing.md).

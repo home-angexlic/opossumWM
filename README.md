@@ -44,7 +44,7 @@ Press **Super+Shift+Escape** to quit. If the parent desktop captures the shortcu
 The Arch recipe packages the bundled 0.6.0 source archive. Run these commands from the repository root to build local code changes.
 
 ```sh
-sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libdrm foot
+sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libdrm pixman foot
 meson setup build --buildtype=release
 meson compile -C build
 ./build/opossumwm --version
@@ -130,7 +130,7 @@ opossumwm --nested --startup foot --animation-ms 240 --animation-curve spring
 | --- | --- |
 | `--animation-ms N` | Set the animation duration from 0 to 2000 ms. The default is 180 ms. |
 | `--animation-curve CURVE` | Choose `ease-out`, `linear`, `spring`, or `bounce`. |
-| `--window-animation STYLE` | Choose `slide` or `fade` for window opening and closing. |
+| `--window-animation STYLE` | Choose `slide`, `fade`, `zoom`, `pop`, or `scale` for opening, closing, and the scratchpad. |
 | `--no-animations` | Disable animation timelines. |
 | `--no-decorations` | Disable borders and the styled background. It also disables SceneFX corner rounding. |
 | `--no-shadows` | Disable floating window shadows. |

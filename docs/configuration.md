@@ -103,6 +103,15 @@ enabled = false
 
 Event tables are `window_open`, `window_close`, `window_move`, `window_resize`, `workspace`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. Open, close, workspace, and scratchpad accept a `style` of `slide` or `fade` and a slide `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. Pointer drags follow the pointer directly.
 
+Window opening, closing, and the scratchpad also accept `zoom`, `pop`, and `scale`. Zoom fades in while growing from 78% of the final size. Pop grows from 69% and overshoots before settling with the default easing. Scale starts at half size and uses the window's configured opacity while growing. All three shrink and fade out when closing. They scale around the center and work with the standard renderer. [Watch the recordings](opossumwm-2d-animations.gif)
+
+```toml
+[animations]
+window_open = "pop"
+window_close = "zoom"
+scratchpad = "scale"
+```
+
 ## Keyboard and mouse
 
 ```toml

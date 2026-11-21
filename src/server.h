@@ -177,5 +177,7 @@ void view_drag_motion(struct server *server);
 void view_end_drag(struct server *server, bool relocate);
 struct view *view_at(struct server *server, double x, double y,
 	struct wlr_surface **surface, double *sx, double *sy);
+bool view_surface_coords(struct view *view, struct wlr_surface *surface,
+	double x, double y, double *sx, double *sy);
 
 #endif

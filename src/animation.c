@@ -28,6 +28,17 @@ bool animation_parse_curve(const char *name, enum animation_curve *curve) {
 	return false;
 }
 
+bool animation_parse_style(const char *name, enum animation_style *style) {
+	static const char *const names[] = {"slide", "fade", "zoom", "pop", "scale"};
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+		if (strcmp(names[i], name) == 0) {
+			*style = (enum animation_style)i;
+			return true;
+		}
+	}
+	return false;
+}
+
 void animation_start(struct animation *animation, uint64_t now,
 		const struct animation_settings *settings) {
 	*animation = (struct animation){
@@ -42,7 +53,7 @@ void animation_start(struct animation *animation, uint64_t now,
 void animation_offset(const struct animation_settings *settings, int auto_x, int auto_y,
 		int *dx, int *dy) {
 	*dx = *dy = 0;
-	if (settings->style == STYLE_FADE) {
+	if (settings->style != STYLE_SLIDE) {
 		return;
 	}
 	int distance = abs(auto_x) + abs(auto_y);
@@ -53,6 +64,23 @@ void animation_offset(const struct animation_settings *settings, int auto_x, int
 	case DIR_LEFT: *dx = distance; break;
 	case DIR_RIGHT: *dx = -distance; break;
 	}
+}
+
+double animation_window_scale(enum animation_style style) {
+	switch (style) {
+	case STYLE_ZOOM: return 0.78;
+	case STYLE_POP: return 0.69;
+	case STYLE_SCALE: return 0.50;
+	default: return 1;
+	}
+}
+
+struct appearance appearance_scaled(struct appearance appearance, double scale) {
+	double change = appearance.scale - scale;
+	appearance.box.x += (int)lround(appearance.box.width * change / 2);
+	appearance.box.y += (int)lround(appearance.box.height * change / 2);
+	appearance.scale = scale;
+	return appearance;
 }
 
 static double bounce(double t) {
@@ -89,6 +117,9 @@ double animation_progress(struct animation *animation, uint64_t now) {
 		return 1 - exp(-animation->damping * t) * cos(sqrt(animation->stiffness) * t);
 	case CURVE_BOUNCE:
 		return bounce(t);
+	case CURVE_POP:
+		t -= 1;
+		return 1 + t * t * (3.2 * t + 2.2);
 	case CURVE_EASE_OUT:
 		break;
 	}
@@ -115,5 +146,6 @@ struct appearance appearance_mix(struct appearance from, struct appearance to, d
 			.height = height > 0 ? height : 1,
 		},
 		.opacity = opacity_mix(from.opacity, to.opacity, progress),
+		.scale = from.scale + (to.scale - from.scale) * progress,
 	};
 }

@@ -295,8 +295,9 @@ static void route_pointer(struct server *server, uint32_t time, bool moved) {
 	if (server->pointer_grab && !wlr_seat_pointer_has_grab(server->seat)) {
 		struct wlr_surface *grabbed = server->seat->pointer_state.focused_surface;
 		if (grabbed != NULL && grabbed->mapped && lock_allows_surface(server, grabbed)) {
-			wlr_seat_pointer_notify_motion(server->seat, time,
-				x - server->pointer_origin_x, y - server->pointer_origin_y);
+			double sx = x - server->pointer_origin_x, sy = y - server->pointer_origin_y;
+			view_surface_coords(server->pointer_view, grabbed, x, y, &sx, &sy);
+			wlr_seat_pointer_notify_motion(server->seat, time, sx, sy);
 			return;
 		}
 		input_cancel_pointer_grab(server);
