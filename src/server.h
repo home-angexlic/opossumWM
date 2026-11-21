@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <wayland-server-core.h>
 #include "layout.h"
+#include "effects.h"
 
 struct input_keyboard;
 struct wlr_surface;
@@ -27,6 +28,14 @@ struct server {
 	struct wlr_allocator *allocator;
 	struct wlr_output_layout *output_layout;
 	struct wlr_scene *scene;
+	struct wlr_scene_tree *view_layer, *ghost_layer;
+	struct wl_list ghosts;
+	size_t ghost_count, ghost_pixels;
+#ifndef OPOSSUMWM_SCENEFX
+	struct wlr_buffer *shadow_textures[8];
+#endif
+	struct effect_options effects;
+	int workspace_slide;
 	struct wlr_scene_output_layout *scene_layout;
 	struct wlr_seat *seat;
 	struct wlr_cursor *cursor;
@@ -92,6 +101,7 @@ void input_refresh_pointer(struct server *server);
 void input_cancel_pointer_grab(struct server *server);
 bool view_init(struct server *server);
 void view_finish(struct server *server);
+bool view_effects_frame(struct server *server, struct wlr_output *output, uint64_t now);
 void view_focus(struct server *server, struct view *view);
 void view_focus_next(struct server *server);
 void view_close_focused(struct server *server);

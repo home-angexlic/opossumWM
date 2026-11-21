@@ -64,6 +64,9 @@ after_key() {
 	wait_count "$file" "$pattern" "$((before + 1))"
 }
 
+# This suite asserts the window manager's settled geometry and exact client colors.
+plain_flags=(--no-animations --no-decorations --no-shadows --inactive-opacity 1)
+
 env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET "$wm" >"$log/missing-parent.stdout" 2>"$log/missing-parent.log" && exit 1
 grep -q 'needs a parent Wayland session' "$log/missing-parent.log"
 "$wm" --nested --tty >"$log/bad-args.log" 2>&1 && exit 1
@@ -90,7 +93,7 @@ TERMINAL
 chmod +x "$runtime/first" "$runtime/second"
 export OPOSSUMWM_TERMINAL="$runtime/second"
 
-WLR_RENDERER=pixman "$wm" --nested --verbose --startup "$runtime/first" 	>"$log/opossum.stdout" 2>"$log/opossum.log" &
+WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested --verbose --startup "$runtime/first" 	>"$log/opossum.stdout" 2>"$log/opossum.log" &
 wm_pid=$!
 wait_log "$log/opossum.stdout" '^WAYLAND_DISPLAY='
 wait_log "$log/opossum.log" 'Mapped proof.first'
@@ -226,7 +229,7 @@ echo "PASS: Weston titlebar menu configured, grabbed and dismissed through xdg_p
 
 # Nest a second compositor so closing either of its host windows removes one
 # virtual output while the other keeps running.
-WAYLAND_DISPLAY="$socket" WLR_RENDERER=pixman "$wm" --nested --outputs 2 \
+WAYLAND_DISPLAY="$socket" WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested --outputs 2 \
 	--startup 'exec env WAYLAND_DEBUG=client foot -c /dev/null -a proof.migration 2>"$OPOSSUM_QA/migration.log"' \
 	>"$log/multi.stdout" 2>"$log/multi.log" &
 multi_pid=$!
@@ -270,7 +273,7 @@ wait "$wm_pid"
 wm_pid=
 echo "PASS: exit shortcut, clean process exit and socket removal"
 
-WLR_RENDERER=pixman "$wm" --nested >"$log/signal.stdout" 2>"$log/signal.log" &
+WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested >"$log/signal.stdout" 2>"$log/signal.log" &
 wm_pid=$!
 wait_log "$log/signal.stdout" '^WAYLAND_DISPLAY='
 socket=$(sed -n 's/^WAYLAND_DISPLAY=//p' "$log/signal.stdout")
@@ -280,7 +283,99 @@ wm_pid=
 test ! -S "$runtime/$socket"
 echo "PASS: SIGTERM exits and removes the socket"
 
-WLR_RENDERER=pixman "$wm" --nested >"$log/disconnect.stdout" 2>"$log/disconnect.log" &
+# Sample live Pixman frames while the client opens, changes workspaces, resizes,
+# and disconnects. A long linear timeline keeps intermediate pixels observable.
+capture_matches() {
+	local mode=$1 x=$2 y=$3
+	xwd -silent -id "$host_window" -out "$log/effects.xwd"
+	python - "$log/effects.xwd" "$mode" "$x" "$y" <<'PYFRAME'
+import struct
+import sys
+from pathlib import Path
+
+data = Path(sys.argv[1]).read_bytes()
+mode, x, y = sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+header = struct.unpack_from(">25I", data)
+assert header[11] == 32 and header[14:17] == (0xFF0000, 0xFF00, 0xFF)
+offset = header[0] + 12 * header[19]
+reader = struct.Struct("<I" if header[7] == 0 else ">I")
+
+def rgb(px, py):
+    value = reader.unpack_from(data, offset + header[12] * py + 4 * px)[0]
+    return tuple(value >> shift & 0xFF for shift in (16, 8, 0))
+
+background = rgb(0, 0)
+target = (0x25, 0x3E, 0x5B)
+sample = rgb(x, y)
+
+def is_border(color):
+    return color[0] > 100 and color[1] > 130 and color[2] > 210
+
+if mode == "fade":
+    matches = all(lo + 2 < value < hi - 2 for lo, value, hi in zip(background, sample, target))
+elif mode == "solid":
+    matches = sample == target
+elif mode == "background":
+    matches = sample == background
+elif mode == "moving-border":
+    matches = any(is_border(rgb(px, y)) for px in range(30, 250))
+elif mode == "floating-shadow":
+    positions = [px for px in range(260, 340) if is_border(rgb(px, y))]
+    matches = bool(positions) and rgb(positions[0] - 4, y)[2] < background[2] - 2
+else:
+    matches = False
+sys.exit(0 if matches else 1)
+PYFRAME
+}
+
+wait_for_frame() {
+	for (( attempt=0; attempt<70; attempt++ )); do
+		if capture_matches "$@"; then return 0; fi
+		sleep 0.035
+	done
+	echo "Could not observe $1 on the nested output" >&2
+	return 1
+}
+
+rm -f "$log/alpha.input" "$log/alpha.log"
+WAYLAND_DEBUG=client WLR_RENDERER=pixman "$wm" --nested --verbose 	--animation-ms 1600 --animation-curve linear --startup "$runtime/first" 	>"$log/effects.stdout" 2>"$log/effects.log" &
+wm_pid=$!
+wait_log "$log/effects.log" 'Mapped proof.first'
+wait_for_frame fade 300 345
+xdotool windowfocus "$host_window"
+xdotool mousemove --window "$host_window" 425 245
+xdotool type --clearmodifiers during-animation
+xdotool key Return
+wait_log "$log/alpha.input" '^during-animation$'
+capture_matches fade 300 345
+wait_for_frame solid 300 345
+
+# The departing window slides across the normal outer gap before fading away.
+xdotool key super+2
+wait_for_frame fade 0 345
+wait_for_frame background 300 345
+xdotool key super+1
+wait_for_frame fade 300 345
+wait_for_frame solid 300 345
+xdotool key super+v
+wait_for_frame moving-border 300 345
+wait_for_frame floating-shadow 300 345
+
+# A closed client no longer participates in input, while its retained frame fades.
+xdotool key super+q
+wait_log "$log/alpha.log" 'xdg_toplevel#[0-9]+.close\('
+wait_for_frame fade 550 345
+wait_for_frame background 550 345
+sleep 0.2
+frames=$(grep -Ec -- ' -> wl_surface#[0-9]+.frame\(' "$log/effects.log")
+sleep 0.4
+test "$frames" -eq "$(grep -Ec -- ' -> wl_surface#[0-9]+.frame\(' "$log/effects.log")"
+xdotool key super+shift+Escape
+wait "$wm_pid"
+wm_pid=
+echo "PASS: animation pixels, responsive typing, workspace slide, resize, floating shadow, close fade and idle frame scheduling"
+
+WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested >"$log/disconnect.stdout" 2>"$log/disconnect.log" &
 wm_pid=$!
 wait_log "$log/disconnect.stdout" '^WAYLAND_DISPLAY='
 socket=$(sed -n 's/^WAYLAND_DISPLAY=//p' "$log/disconnect.stdout")

@@ -1,7 +1,7 @@
 project(
   'opossumWM',
   'c',
-  version: '0.2.0',
+  version: '0.3.0',
   meson_version: '>=1.2.0',
   default_options: ['c_std=c17', 'warning_level=2'],
 )
@@ -11,6 +11,10 @@ wayland_server = dependency('wayland-server', version: '>=1.23')
 xkbcommon = dependency('xkbcommon')
 protocols = dependency('wayland-protocols', version: '>=1.44')
 scanner = find_program('wayland-scanner', native: true)
+cc = meson.get_compiler('c')
+common_deps = [wlroots, wayland_server, xkbcommon, dependency('libdrm'), cc.find_library('m')]
+scenefx = dependency('scenefx-0.5', version: ['>=0.5.0', '<0.6'],
+  required: get_option('scenefx'))
 
 xdg_shell_xml = protocols.get_variable(pkgconfig: 'pkgdatadir') / 'stable/xdg-shell/xdg-shell.xml'
 xdg_shell_header = custom_target(
@@ -20,23 +24,36 @@ xdg_shell_header = custom_target(
   command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
 )
 
-executable(
-  'opossumwm',
-  [
-    'src/main.c',
-    'src/layout.c',
-    'src/output.c',
-    'src/input.c',
-    'src/view.c',
-    xdg_shell_header,
-  ],
-  dependencies: [wlroots, wayland_server, xkbcommon],
-  c_args: [
-    '-D_POSIX_C_SOURCE=200809L',
-    '-DWLR_USE_UNSTABLE',
-    '-DOPOSSUMWM_VERSION="' + meson.project_version() + '"',
-  ],
+sources = [
+  'src/main.c',
+  'src/animation.c',
+  'src/effects.c',
+  'src/layout.c',
+  'src/output.c',
+  'src/input.c',
+  'src/view.c',
+  xdg_shell_header,
+]
+
+flags = [
+  '-D_POSIX_C_SOURCE=200809L',
+  '-DWLR_USE_UNSTABLE',
+  '-DOPOSSUMWM_VERSION="' + meson.project_version() + '"',
+]
+
+executable('opossumwm', sources,
+  dependencies: common_deps,
+  c_args: flags,
   install: true,
 )
+
+if scenefx.found()
+  # SceneFX overrides wlroots' scene symbols and must come first in the link.
+  executable('opossumwm-fx', sources,
+    dependencies: [scenefx] + common_deps,
+    c_args: flags + ['-DOPOSSUMWM_SCENEFX'],
+    install: true,
+  )
+endif
 
 install_data('LICENSE', install_dir: get_option('datadir') / 'licenses' / 'opossumwm')

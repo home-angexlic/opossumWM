@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <errno.h>
 #include <getopt.h>
+#include <math.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
@@ -99,7 +100,7 @@ static bool setup(struct server *server, struct wl_event_loop *loop) {
 	listen_for(&server->backend->events.destroy,
 		&server->backend_destroy, backend_destroyed);
 
-	server->renderer = wlr_renderer_autocreate(server->backend);
+	server->renderer = effects_create_renderer(server->backend);
 	if (server->renderer == NULL) {
 		wlr_log(WLR_ERROR, "Could not create a renderer");
 		return false;
@@ -137,12 +138,66 @@ static void finish(struct server *server) {
 	}
 }
 
-static void usage(FILE *stream) {
-	fputs("Usage: opossumwm [--nested | --tty] [--outputs N] [--startup COMMAND] [--verbose]\n"
-		"  --nested, -n       Run inside an existing Wayland session (default)\n"
+static int parse_range(const char *value, int minimum, int maximum) {
+	char *end;
+	errno = 0;
+	long number = strtol(value, &end, 10);
+	return errno == 0 && end != value && *end == '\0' &&
+		number >= minimum && number <= maximum ? (int)number : -1;
+}
+
+static float parse_opacity(const char *value) {
+	char *end;
+	errno = 0;
+	float number = strtof(value, &end);
+	return errno == 0 && end != value && *end == '\0' &&
+		isfinite(number) && number >= 0 && number <= 1 ? number : -1;
+}
+
+static bool parse_curve(const char *value, enum animation_curve *curve) {
+	static const char *const names[] = {"ease-out", "linear", "spring", "bounce"};
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+		if (strcmp(names[i], value) == 0) {
+			*curve = (enum animation_curve)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+enum effect_option {
+	OPT_ANIMATION_MS = 256,
+	OPT_NO_ANIMATIONS,
+	OPT_ANIMATION_CURVE,
+	OPT_WINDOW_ANIMATION,
+	OPT_NO_DECORATIONS,
+	OPT_NO_SHADOWS,
+	OPT_INACTIVE_OPACITY,
+	OPT_BLUR,
+	OPT_BLUR_RADIUS,
+	OPT_BLUR_PASSES,
+	OPT_BLUR_STRENGTH,
+};
+
+static void usage(FILE *stream, const char *program) {
+	fprintf(stream, "Usage: %s [--nested | --tty] [--outputs N] [--startup COMMAND] [OPTIONS]\n", program);
+	fputs("  --nested, -n       Run inside an existing Wayland session (default)\n"
 		"  --tty, -t          Start a direct DRM/libinput session from a Linux VT\n"
 		"  --outputs N        Open 1 to 8 nested output windows\n"
 		"  --startup, -s      Run a shell command on the new Wayland display\n"
+		"  --animation-ms N   Duration from 0 to 2000 ms (default 180)\n"
+		"  --no-animations   Disable animations\n"
+		"  --animation-curve ease-out|linear|spring|bounce\n"
+		"  --window-animation slide|fade  Opening and closing style\n"
+		"  --no-decorations  Disable borders and rounded corners\n"
+		"  --no-shadows      Disable shadows on floating windows\n"
+		"  --inactive-opacity P  Set opacity of unfocused windows (0 to 1)\n"
+#ifdef OPOSSUMWM_SCENEFX
+		"  --blur            Enable blur behind floating windows\n"
+		"  --blur-radius N   Blur sampling radius from 1 to 30\n"
+		"  --blur-passes N   Blur passes from 1 to 4\n"
+		"  --blur-strength P Set blur strength (0 to 1)\n"
+#endif
 		"  --verbose, -v      Enable debug logging\n"
 		"  --help, -h         Show this help\n"
 		"  --version, -V      Print the version\n", stream);
@@ -154,6 +209,17 @@ int main(int argc, char **argv) {
 		{"tty", no_argument, NULL, 't'},
 		{"outputs", required_argument, NULL, 'o'},
 		{"startup", required_argument, NULL, 's'},
+		{"animation-ms", required_argument, NULL, OPT_ANIMATION_MS},
+		{"no-animations", no_argument, NULL, OPT_NO_ANIMATIONS},
+		{"animation-curve", required_argument, NULL, OPT_ANIMATION_CURVE},
+		{"window-animation", required_argument, NULL, OPT_WINDOW_ANIMATION},
+		{"no-decorations", no_argument, NULL, OPT_NO_DECORATIONS},
+		{"no-shadows", no_argument, NULL, OPT_NO_SHADOWS},
+		{"inactive-opacity", required_argument, NULL, OPT_INACTIVE_OPACITY},
+		{"blur", no_argument, NULL, OPT_BLUR},
+		{"blur-radius", required_argument, NULL, OPT_BLUR_RADIUS},
+		{"blur-passes", required_argument, NULL, OPT_BLUR_PASSES},
+		{"blur-strength", required_argument, NULL, OPT_BLUR_STRENGTH},
 		{"verbose", no_argument, NULL, 'v'},
 		{"help", no_argument, NULL, 'h'},
 		{"version", no_argument, NULL, 'V'},
@@ -164,8 +230,16 @@ int main(int argc, char **argv) {
 	int outputs = 1;
 	bool outputs_set = false;
 	enum wlr_log_importance verbosity = WLR_INFO;
-	int option;
-	while ((option = getopt_long(argc, argv, "nto:s:vhV", options, NULL)) != -1) {
+	struct effect_options effects = effects_default_options();
+	int option, index = 0;
+	while ((option = getopt_long(argc, argv, "nto:s:vhV", options, &index)) != -1) {
+#ifndef OPOSSUMWM_SCENEFX
+		if (option >= OPT_BLUR && option <= OPT_BLUR_STRENGTH) {
+			fputs("Blur options require opossumwm-fx.\n", stderr);
+			return EXIT_FAILURE;
+		}
+#endif
+		int number;
 		switch (option) {
 		case 'n': nested = true; break;
 		case 't': tty = true; break;
@@ -178,14 +252,60 @@ int main(int argc, char **argv) {
 			outputs_set = true;
 			break;
 		case 's': startup = optarg; break;
+		case OPT_ANIMATION_MS:
+			number = parse_range(optarg, 0, 2000);
+			if (number < 0) {
+				goto invalid_effect;
+			}
+			effects.milliseconds = (unsigned int)number;
+			break;
+		case OPT_NO_ANIMATIONS: effects.milliseconds = 0; break;
+		case OPT_ANIMATION_CURVE:
+			if (!parse_curve(optarg, &effects.curve)) {
+				goto invalid_effect;
+			}
+			break;
+		case OPT_WINDOW_ANIMATION:
+			if (strcmp(optarg, "slide") != 0 && strcmp(optarg, "fade") != 0) {
+				goto invalid_effect;
+			}
+			effects.slide = strcmp(optarg, "slide") == 0;
+			break;
+		case OPT_NO_DECORATIONS: effects.decorations = false; break;
+		case OPT_NO_SHADOWS: effects.shadows = false; break;
+		case OPT_INACTIVE_OPACITY:
+			effects.inactive_opacity = parse_opacity(optarg);
+			if (effects.inactive_opacity < 0) {
+				goto invalid_effect;
+			}
+			break;
+		case OPT_BLUR: effects.blur = true; break;
+		case OPT_BLUR_RADIUS:
+			effects.blur_radius = parse_range(optarg, 1, 30);
+			if (effects.blur_radius < 0) {
+				goto invalid_effect;
+			}
+			break;
+		case OPT_BLUR_PASSES:
+			effects.blur_passes = parse_range(optarg, 1, 4);
+			if (effects.blur_passes < 0) {
+				goto invalid_effect;
+			}
+			break;
+		case OPT_BLUR_STRENGTH:
+			effects.blur_strength = parse_opacity(optarg);
+			if (effects.blur_strength < 0) {
+				goto invalid_effect;
+			}
+			break;
 		case 'v': verbosity = WLR_DEBUG; break;
-		case 'h': usage(stdout); return EXIT_SUCCESS;
+		case 'h': usage(stdout, argv[0]); return EXIT_SUCCESS;
 		case 'V': puts("opossumWM " OPOSSUMWM_VERSION); return EXIT_SUCCESS;
-		default: usage(stderr); return EXIT_FAILURE;
+		default: usage(stderr, argv[0]); return EXIT_FAILURE;
 		}
 	}
 	if (optind < argc || (tty && (nested || outputs_set))) {
-		usage(stderr);
+		usage(stderr, argv[0]);
 		return EXIT_FAILURE;
 	}
 	const char *parent = getenv("WAYLAND_DISPLAY");
@@ -202,7 +322,11 @@ int main(int argc, char **argv) {
 	}
 
 	wlr_log_init(verbosity, NULL);
-	struct server server = {.nested = !tty, .display = wl_display_create()};
+	struct server server = {
+		.nested = !tty,
+		.display = wl_display_create(),
+		.effects = effects,
+	};
 	if (server.display == NULL) {
 		wlr_log(WLR_ERROR, "Could not create the Wayland server");
 		return EXIT_FAILURE;
@@ -266,4 +390,8 @@ cleanup:
 	}
 	finish(&server);
 	return result;
+
+invalid_effect:
+	fprintf(stderr, "Invalid value for --%s. See --help.\n", options[index].name);
+	return EXIT_FAILURE;
 }

@@ -36,10 +36,16 @@ The test runs a separate Weston parent under Xvfb. opossumWM and its clients com
 ```sh
 sudo pacman -Syu --needed weston xorg-server-xvfb xorg-xauth xorg-xwd xdotool python ttf-dejavu wayland-utils wl-clipboard
 xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
-  timeout 45 ./tests/nested-smoke.sh ./build/opossumwm
+  timeout 70 ./tests/nested-smoke.sh ./build/opossumwm
 ```
 
 Passed on Arch Linux x86_64 with wlroots 0.20.2 and Pixman. The test reads rendered pixels from two Foot clients. It checks the three layouts, workspace focus, tile movement and resizing, fullscreen, maximize, floating drag, and the scratchpad. It also closes a nested output and checks that a client enters the remaining output, opens and dismisses a Weston XDG popup, checks clipboard transfer, and verifies socket cleanup on exit, SIGTERM, and parent disconnect. The same checks passed with AddressSanitizer and UndefinedBehaviorSanitizer. Leak detection was disabled for that run.
+
+## Visual effects checks
+
+The same smoke script captures the nested output during a linear animation. It checks opening and closing opacity, typing before the opening transition finishes, workspace slide, an intermediate resize position, a floating shadow, and idle frame scheduling after the final transition. It first runs the window-management checks with effects disabled so their pixel assertions remain exact.
+
+SceneFX 0.5 is built separately and needs a DRM render device. On supported hardware, launch `opossumwm-fx --nested --blur --startup foot`, open another terminal, float it, and move it over the tiled terminal. Check that the background softens only beneath the floating window and that the corners expose the scene underneath. Include parent-window resizing in this test. This rendering check needs hardware.
 
 ## Direct session
 

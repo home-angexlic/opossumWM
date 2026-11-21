@@ -1,6 +1,6 @@
 # opossumWM
 
-opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.2.0 adds automatic tiling and workspaces to the native Wayland desktop. It routes keyboard and pointer input through wlroots and uses the scene graph to render damaged regions.
+opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.3.0 adds window and workspace animations, focus borders, opacity, and floating window shadows to the tiled Wayland desktop. An optional SceneFX build adds GPU rounded corners and background blur.
 
 ## Requirements
 
@@ -19,7 +19,7 @@ opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.2.0 adds au
 2. Clone this repository. If you downloaded the source archive instead, extract it and open the resulting `opossumWM` folder.
 
    ```sh
-   git clone --branch phase-2 https://github.com/home-angexlic/opossumWM.git
+   git clone --branch phase-3 https://github.com/home-angexlic/opossumWM.git
    cd opossumWM
    ```
 
@@ -41,10 +41,10 @@ Press **Super+Shift+Escape** to quit. If the parent desktop captures the shortcu
 
 ## Build the editable source with Meson
 
-The Arch recipe packages the bundled 0.2.0 source archive. Run these commands from the repository root to build local code changes.
+The Arch recipe packages the bundled 0.3.0 source archive. Run these commands from the repository root to build local code changes.
 
 ```sh
-sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon foot
+sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libdrm foot
 meson setup build --buildtype=release
 meson compile -C build
 ./build/opossumwm --version
@@ -90,6 +90,43 @@ The parent compositor can intercept your shortcuts. Close the **opossumWM** host
 
 See [testing and TTY launch](docs/testing.md) and [architecture](docs/architecture.md) for details.
 
+## Visual effects
+
+The standard `opossumwm` command animates window opening and closing, layout movement and resizing, workspace changes, fullscreen, floating transitions, and the scratchpad. Focus changes animate the border and the unfocused window's opacity. Interactive dragging follows the pointer directly.
+
+```sh
+opossumwm --nested --startup foot --animation-ms 240 --animation-curve spring
+```
+
+| Option | Effect |
+| --- | --- |
+| `--animation-ms N` | Set the animation duration from 0 to 2000 ms. The default is 180 ms. |
+| `--animation-curve CURVE` | Choose `ease-out`, `linear`, `spring`, or `bounce`. |
+| `--window-animation STYLE` | Choose `slide` or `fade` for window opening and closing. |
+| `--no-animations` | Disable animation timelines. |
+| `--no-decorations` | Disable borders and the styled background. It also disables SceneFX corner rounding. |
+| `--no-shadows` | Disable floating window shadows. |
+| `--inactive-opacity P` | Set opacity for unfocused windows from 0 to 1. The default is 0.94. |
+
+To run with the plain Phase 2 appearance, use all four switches below.
+
+```sh
+opossumwm --nested --startup foot --no-animations --no-decorations --no-shadows --inactive-opacity 1
+```
+
+### GPU rounded corners and blur
+
+The Arch build also produces `opossumwm-fx`. It uses SceneFX 0.5 and needs a DRM render device with OpenGL ES support. If you built outside `makepkg`, install `scenefx` and configure Meson with `-Dscenefx=enabled`. The standard command can be built on its own with `-Dscenefx=disabled`.
+
+```sh
+sudo pacman -S --needed scenefx
+opossumwm-fx --nested --startup foot --blur
+```
+
+Open a second terminal with Super+Return, then press Super+V to float it over the first. Blur is opt-in and applies behind floating windows, which become partially translucent in this mode. Adjust the effect with `--blur-radius`, `--blur-passes`, or `--blur-strength`. Use `opossumwm` for Pixman and other standard wlroots renderers.
+
+The portable effects passed nested Arch testing. The SceneFX executable builds and detects a missing DRM device. Rounded-corner and blur rendering still need a GPU test.
+
 ## Window management
 
 - **Dwindle** divides the remaining area along its longer side for each successive tile. **Master-stack** places the first tile beside a vertical stack. **Monocle** gives the tiled windows the same area and raises the focused one. Tiles use eight-pixel gaps.
@@ -98,6 +135,6 @@ See [testing and TTY launch](docs/testing.md) and [architecture](docs/architectu
 - Fullscreen hides other windows on that output. Maximizing fills the output while keeping other windows available.
 - Send a visible scratchpad window to another workspace to return it to regular window management and free the scratchpad slot.
 
-The smoke test uses the Pixman renderer in nested Arch Linux. Physical DRM output, GPU rendering, and physical hotplug still need hardware testing. Workspace animations, adjustable monitor settings and gaps, TOML, window rules, and XWayland are future work.
+The smoke test uses the Pixman renderer in nested Arch Linux. Physical DRM output, GPU rendering, and physical hotplug still need hardware testing. Adjustable monitor settings and gaps, TOML with per-event animation settings, additional animation styles, gradient borders, window rules, and XWayland are future work.
 
 The implementation follows the wlroots 0.20.2 API and draws on the upstream TinyWL example. The upstream license notices are included. [wlroots 0.20.2 TinyWL](https://gitlab.freedesktop.org/wlroots/wlroots/-/tree/0.20.2/tinywl)
