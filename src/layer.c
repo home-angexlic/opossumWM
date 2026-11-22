@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <stdlib.h>
+#include <string.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
@@ -15,6 +16,9 @@ struct layer_surface {
 	struct wlr_scene_tree *tree, *content;
 	struct wl_list link;
 	int width, height;
+	bool launcher;
+	struct animation opening;
+	float opacity;
 	struct wl_listener map, unmap, commit, destroy, new_popup;
 };
 
@@ -211,15 +215,54 @@ void layer_refresh_focus(struct server *server) {
 	}
 }
 
+static void launcher_buffer_opacity(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
+	(void)x;
+	(void)y;
+	wlr_scene_buffer_set_opacity(buffer, *(float *)data);
+}
+
+bool layer_effects_frame(struct server *server, struct wlr_output *output, uint64_t now) {
+	bool active = false;
+	struct layer_surface *layer;
+	wl_list_for_each(layer, &server->layers, link) {
+		if (layer->surface->output != output || layer->opening.duration == 0) {
+			continue;
+		}
+		layer->opacity = opacity_mix(0.18f, 1, animation_progress(&layer->opening, now));
+		wlr_scene_node_for_each_buffer(&layer->content->node, launcher_buffer_opacity, &layer->opacity);
+		active |= layer->opening.duration != 0;
+	}
+	return active;
+}
+
 static void handle_map(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct layer_surface *layer = wl_container_of(listener, layer, map);
+	if (layer->launcher) {
+		animation_start(&layer->opening, animation_now(), &layer->server->config.effects.animations[ANIM_OPEN]);
+		layer->opacity = layer->opening.duration != 0 ? 0.18f : 1;
+		wlr_scene_node_for_each_buffer(&layer->content->node, launcher_buffer_opacity, &layer->opacity);
+		effects_schedule(layer->surface->output);
+	}
 	view_schedule_layout(layer->server);
 }
 
 static void handle_unmap(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct layer_surface *layer = wl_container_of(listener, layer, unmap);
+	if (layer->launcher && layer->width > 0 && layer->height > 0) {
+		const struct animation_settings *settings = &layer->server->config.effects.animations[ANIM_CLOSE];
+		int dx, dy;
+		animation_offset(settings, 0, 24, &dx, &dy);
+		struct appearance from = {
+			.box = {layer->tree->node.x, layer->tree->node.y, layer->width, layer->height},
+			.opacity = layer->opacity,
+			.scale = 1,
+		};
+		effects_snapshot(layer->server, layer->surface->output, layer->content,
+			from, -dx, -dy, ANIM_CLOSE, layer->tree->node.parent);
+	}
+	layer->opening.duration = 0;
 	layer->width = layer->height = 0;
 	layer_refresh_focus(layer->server);
 	view_schedule_layout(layer->server);
@@ -235,6 +278,9 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 	struct wlr_scene_tree *parent = layer->server->shell_layers[surface->current.layer];
 	if (layer->tree->node.parent != parent) {
 		wlr_scene_node_reparent(&layer->tree->node, parent);
+	}
+	if (layer->opening.duration != 0) {
+		wlr_scene_node_for_each_buffer(&layer->content->node, launcher_buffer_opacity, &layer->opacity);
 	}
 	if (surface->initial_commit || surface->current.committed != 0) {
 		view_schedule_layout(layer->server);
@@ -283,12 +329,16 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
 	}
 	layer->server = server;
 	layer->surface = surface;
+	layer->launcher = strcmp(surface->namespace, "rofi") == 0;
 	layer->tree = wlr_scene_tree_create(server->shell_layers[surface->pending.layer]);
 	if (layer->tree != NULL) {
+		/* Copy the launcher's buffer before its scene unmap listener hides it. */
+		listen_for(&surface->surface->events.unmap, &layer->unmap, handle_unmap);
 		layer->content = wlr_scene_subsurface_tree_create(layer->tree, surface->surface);
 	}
 	if (layer->content == NULL) {
 		if (layer->tree != NULL) {
+			wl_list_remove(&layer->unmap.link);
 			wlr_scene_node_destroy(&layer->tree->node);
 		}
 		free(layer);
@@ -298,7 +348,6 @@ static void handle_new_surface(struct wl_listener *listener, void *data) {
 	surface->data = layer;
 	wl_list_insert(&server->layers, &layer->link);
 	listen_for(&surface->surface->events.map, &layer->map, handle_map);
-	listen_for(&surface->surface->events.unmap, &layer->unmap, handle_unmap);
 	listen_for(&surface->surface->events.commit, &layer->commit, handle_commit);
 	listen_for(&surface->events.destroy, &layer->destroy, handle_destroy);
 	listen_for(&surface->events.new_popup, &layer->new_popup, handle_new_popup);

@@ -42,7 +42,6 @@ struct window_style {
 };
 
 struct effect_options effects_default_options(void);
-bool effects_use_clip(const struct effect_options *options);
 bool effects_configure(struct server *server, const struct effect_options *options);
 struct wlr_renderer *effects_create_renderer(struct wlr_backend *backend);
 bool effects_init(struct server *server);
@@ -50,14 +49,14 @@ void effects_finish(struct server *server);
 void effects_window_update(struct server *server, struct window_style *style,
 	struct wlr_scene_tree *content, struct wlr_box geometry, double scale,
 	float life, float focus, float opacity,
-	bool framed, bool floating, bool show_border);
+	bool framed, bool floating, bool show_border, bool tiled);
 bool effects_surface_coords(struct wlr_scene_tree *content, struct wlr_surface *surface,
 	double x, double y, double *sx, double *sy);
 void effects_window_buffers(const struct effect_options *options, struct wlr_scene_tree *content,
 	struct wlr_box geometry, float life, float focus, float opacity, bool framed, bool floating);
 void effects_snapshot(struct server *server, struct wlr_output *output,
 	struct wlr_scene_tree *content, struct appearance from, int dx, int dy,
-	enum animation_event event);
+	enum animation_event event, struct wlr_scene_tree *parent);
 bool effects_frame(struct server *server, struct wlr_output *output, uint64_t now);
 void effects_clear_snapshots(struct server *server, struct wlr_output *output);
 void effects_schedule(struct wlr_output *output);

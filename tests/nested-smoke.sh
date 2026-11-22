@@ -371,9 +371,11 @@ echo "PASS: independent monitor workspaces, local Waybar clicks, window sending 
 # Verify carrying and releasing a tile across workspaces on that output.
 point_in_host 800 180
 before=$(grep -Ec "$configure\(3[0-9][0-9], 2[0-9][0-9]," "$log/migration.log" || true)
+retiled=$(grep -Ec "$configure\(522, 310," "$log/migration.log" || true)
 xdotool keydown Alt_L mousedown 1 sleep 0.15 mousemove --window "$host_window" 720 180 \
 	key 2 sleep 0.2 mouseup 1 keyup Alt_L
 wait_count "$log/migration.log" "$configure\(3[0-9][0-9], 2[0-9][0-9]," "$((before + 1))"
+wait_count "$log/migration.log" "$configure\(522, 310," "$((retiled + 1))"
 output_color WL-1 253e5b present
 xdotool key alt+4
 output_color WL-1 253e5b absent
@@ -386,7 +388,7 @@ xdotool key alt+2
 output_color WL-1 253e5b absent
 xdotool key alt+4
 output_color WL-1 253e5b present
-echo "PASS: a tiled window shrinks into a floating window and follows the mouse grab across workspaces"
+echo "PASS: a tile shrinks while grabbed, follows a workspace switch and retiles on release"
 
 migrating_surface=$(sed -nE 's/.*get_xdg_surface\(new id xdg_surface#[0-9]+, (wl_surface#[0-9]+)\).*/\1/p' "$log/migration.log" | sed -n '1p')
 test -n "$migrating_surface"
@@ -506,8 +508,10 @@ easing = "linear"
 [animations.window_open]
 style = "fade"
 TOML
-WAYLAND_DEBUG=client WLR_RENDERER=pixman "$wm" --nested --verbose \
-	--config "$log/effects.toml" --startup "$runtime/first" >"$log/effects.stdout" 2>"$log/effects.log" &
+sed 's/foot -c/foot --maximized -c/' "$runtime/second" >"$runtime/second-maximized"
+chmod +x "$runtime/second-maximized"
+OPOSSUMWM_TERMINAL="$runtime/second-maximized" WAYLAND_DEBUG=client WLR_RENDERER=pixman \
+	"$wm" --nested --verbose --inactive-opacity 1 --config "$log/effects.toml" --startup "$runtime/first" >"$log/effects.stdout" 2>"$log/effects.log" &
 wm_pid=$!
 wait_log "$log/effects.log" 'Mapped proof.first'
 # The opening override fades in place, including pixels next to the top gap.
@@ -519,6 +523,26 @@ xdotool key Return
 wait_log "$log/alpha.input" '^during-animation$'
 capture_matches fade 300 345
 wait_for_frame solid 300 345
+
+# Opening a tile restores an existing maximized window to the layout. Its old
+# buffer stays available until the shrink animation finishes.
+after_key "$log/alpha.log" "$configure\(1084, 724," super+m
+split_before=$(grep -Ec "$configure\(538, 724," "$log/alpha.log" || true)
+xdotool key super+Return
+wait_log "$log/effects.log" 'Wayland proof.second, mode tiled'
+wait_log "$log/beta.log" 'xdg_toplevel#[0-9]+.set_maximized\('
+test "$(grep -Ec "$configure\(538, 724," "$log/alpha.log" || true)" -eq "$split_before"
+wait_count "$log/alpha.log" "$configure\(538, 724," "$((split_before + 1))"
+wait_for_frame solid 300 345
+wait_for_frame '#254b3d' 810 345
+xdotool mousemove --window "$host_window" 900 345 sleep 0.15 keydown Super_L mousedown 1 \
+	sleep 0.2 mousemove --window "$host_window" 260 345 sleep 0.2 mouseup 1 keyup Super_L
+wait_for_frame solid 810 345
+wait_for_frame '#254b3d' 300 345
+xdotool mousemove --window "$host_window" 250 345 sleep 0.15 click 1
+xdotool key super+q
+wait_for_frame solid 300 345
+echo "PASS: opening another window animates the existing tile, and dropping a tile reorders the split"
 
 # The departing window slides across the normal outer gap before fading away.
 xdotool key super+2

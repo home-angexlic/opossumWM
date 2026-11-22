@@ -117,6 +117,7 @@ static void handle_frame(struct wl_listener *listener, void *data) {
 		}
 	} else {
 		active = view_effects_frame(server, output->device, timestamp);
+		active |= layer_effects_frame(server, output->device, timestamp);
 		active |= effects_frame(server, output->device, timestamp);
 	}
 

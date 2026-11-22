@@ -51,7 +51,7 @@ struct view {
 	struct wlr_output *output;
 	unsigned int workspace;
 	bool mapped, floating, scratch_hidden, border, allow_fullscreen;
-	bool dialog, saved_float_size;
+	bool dialog, saved_float_size, resize_after_animation;
 	enum view_mode mode;
 	struct wlr_box box, float_box;
 	struct wl_listener request_move;
@@ -257,7 +257,8 @@ static void style_view(struct view *view) {
 	struct wlr_box geometry = content_geometry(view);
 	effects_window_update(view->server, &view->style, view->content, geometry,
 		view->visual.scale, view->visual.opacity, view->focus_mix, view->opacity,
-		view->mode != VIEW_FULLSCREEN, view->mode == VIEW_NORMAL && view->floating, view->border);
+		view->mode != VIEW_FULLSCREEN, view->mode == VIEW_NORMAL && view->floating, view->border,
+		view->mode == VIEW_NORMAL && !view->floating);
 }
 
 static void apply_visual(struct view *view, struct appearance visual) {
@@ -338,6 +339,8 @@ static void contain_workspace_slide(struct view *view, struct appearance visual,
 	*dy = clamp(*dy, -top, bottom);
 }
 
+static void configure_view(struct view *view, struct wlr_box box);
+
 static void animate_geometry(struct view *view, struct wlr_box box, bool changed,
 		enum animation_event event) {
 	struct server *server = view->server;
@@ -401,6 +404,10 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 			double progress = animation_progress(&view->motion, now);
 			struct appearance target = {.box = view->box, .opacity = 1, .scale = 1};
 			apply_visual(view, appearance_mix(view->from, target, progress));
+			if (view->motion.duration == 0 && view->resize_after_animation) {
+				view->resize_after_animation = false;
+				configure_view(view, view->box);
+			}
 		} else if (focus_changed) {
 			style_view(view);
 		} else {
@@ -595,9 +602,19 @@ static void present(struct view *view, struct wlr_box box, enum animation_event 
 	if (event == ANIM_EVENT_COUNT) {
 		event = view->box.width != box.width || view->box.height != box.height ? ANIM_RESIZE : ANIM_MOVE;
 	}
-	configure_view(view, box);
+	/* Keep the old buffer while a visible tile shrinks to make room for a new one. */
+	if (changed) {
+		view->resize_after_animation = event == ANIM_OPEN && !view->revealing &&
+			view->mode == VIEW_NORMAL && !view->floating && visible(view) &&
+			box.width <= view->box.width && box.height <= view->box.height &&
+			(box.width < view->box.width || box.height < view->box.height);
+	}
 	view->box = box;
 	animate_geometry(view, box, changed, event);
+	if (!view->resize_after_animation || view->motion.duration == 0) {
+		view->resize_after_animation = false;
+		configure_view(view, box);
+	}
 }
 
 static struct view *first_visible(struct server *server) {
@@ -940,7 +957,7 @@ static void switch_workspace(struct output *output, unsigned int index, bool foc
 				int exit_x = -dx, exit_y = -dy;
 				contain_workspace_slide(view, view->visual, &exit_x, &exit_y, true);
 				effects_snapshot(server, view->output, view->content, view->visual,
-					exit_x, exit_y, ANIM_WORKSPACE);
+					exit_x, exit_y, ANIM_WORKSPACE, NULL);
 			}
 			set_shown(view, false);
 		}
@@ -1095,7 +1112,7 @@ static void animate_hide(struct view *view, enum animation_event event) {
 		const struct animation_settings *settings = &server->config.effects.animations[event];
 		int dx, dy;
 		animation_offset(settings, 0, 24, &dx, &dy);
-		effects_snapshot(server, view->output, view->content, view->visual, -dx, -dy, event);
+		effects_snapshot(server, view->output, view->content, view->visual, -dx, -dy, event, NULL);
 	}
 }
 
@@ -1259,9 +1276,11 @@ bool view_start_drag(struct view *view, uint32_t edges, bool detach) {
 	}
 	view_focus(server, view);
 	server->drag_view = view;
+	view->resize_after_animation = false;
 	view->motion.duration = 0;
 	struct wlr_box origin = view->visual.box;
 	bool detached = !view->floating;
+	server->drag_retile = detached;
 	if (!detached) {
 		view->float_box = origin;
 	} else {
@@ -1315,12 +1334,87 @@ void view_drag_motion(struct server *server) {
 	present(view, box, edges != 0 ? ANIM_RESIZE : ANIM_MOVE);
 }
 
+static bool shares_workspace(struct view *view, struct view *other) {
+	return other != view && other->output == view->output && other->workspace == view->workspace &&
+		!other->scratch_hidden;
+}
+
+static void restore_workspace_tiles(struct view *new_tile) {
+	struct view *other;
+	wl_list_for_each(other, &new_tile->server->views, link) {
+		if (shares_workspace(new_tile, other) && other->mode != VIEW_NORMAL) {
+			other->mode = VIEW_NORMAL;
+		}
+	}
+}
+
+static bool is_other_tile(struct view *view, struct view *drag, struct output *output) {
+	return view != drag && on_workspace(view, output) && view->mode == VIEW_NORMAL && !view->floating;
+}
+
+static void order_dropped_tile(struct view *drag, struct output *output) {
+	if (output == NULL || output->device != drag->output || !on_workspace(drag, output)) {
+		return;
+	}
+	struct server *server = drag->server;
+	struct workspace *workspace = &output->workspaces[output->workspace];
+	if (workspace->layout == LAYOUT_MONOCLE) {
+		return;
+	}
+	size_t count = 1;
+	struct view *tile;
+	wl_list_for_each(tile, &server->views, link) {
+		count += is_other_tile(tile, drag, output);
+	}
+	if (count == 1) {
+		return;
+	}
+	struct wlr_box area;
+	output_usable_box(server, drag->output, &area);
+	struct layout layout;
+	layout_begin(&layout, area, workspace->layout, count, (size_t)workspace->master_count,
+		workspace->split, server->config.gaps_inner, server->config.gaps_outer);
+	size_t slot = 0;
+	double best = 0;
+	double x = server->cursor->x, y = server->cursor->y;
+	for (size_t i = 0; i < count; ++i) {
+		struct wlr_box box = layout_next(&layout);
+		double dx = x - clamp((int)x, box.x, box.x + box.width);
+		double dy = y - clamp((int)y, box.y, box.y + box.height);
+		double distance = dx * dx + dy * dy;
+		if (i == 0 || distance < best) {
+			best = distance;
+			slot = i;
+		}
+	}
+	struct wl_list *position = &server->views;
+	wl_list_for_each(tile, &server->views, link) {
+		if (is_other_tile(tile, drag, output)) {
+			if (slot == 0) {
+				position = tile->link.prev;
+				break;
+			}
+			position = &tile->link;
+			slot--;
+		}
+	}
+	if (position != &drag->link) {
+		wl_list_remove(&drag->link);
+		wl_list_insert(position, &drag->link);
+	}
+}
+
 void view_end_drag(struct server *server, bool relocate) {
 	struct view *view = server->drag_view;
 	if (view == NULL) {
 		return;
 	}
 	server->drag_view = NULL;
+	bool retile = server->drag_retile;
+	server->drag_retile = false;
+	if (retile) {
+		view->floating = false;
+	}
 	if (server->drag_edges != 0 && view->toplevel != NULL && view->toplevel->base->initialized && !server->stopping) {
 		wlr_xdg_toplevel_set_resizing(view->toplevel, false);
 	}
@@ -1329,7 +1423,11 @@ void view_end_drag(struct server *server, bool relocate) {
 		if (output != NULL && output->device != view->output) {
 			carry_drag_to(view, output, output->workspace);
 		}
-		reflow(server, ANIM_EVENT_COUNT);
+		if (retile) {
+			restore_workspace_tiles(view);
+			order_dropped_tile(view, output);
+		}
+		reflow(server, retile ? ANIM_FLOAT : ANIM_EVENT_COUNT);
 	}
 }
 
@@ -1359,6 +1457,7 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 	}
 	view->allow_fullscreen = place.allow_fullscreen && !view->dialog;
 	view->saved_float_size = false;
+	view->resize_after_animation = false;
 	view->mapped = true;
 	view->revealing = true;
 	view->reveal_event = ANIM_OPEN;
@@ -1406,8 +1505,26 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 		}
 		keep_on_output(&view->float_box, layout_inset(area, server->config.gaps_outer));
 	}
+	/* A saved maximized state should not cover the layout in an occupied workspace. */
+	if (mode == VIEW_MAXIMIZED && !view->floating) {
+		struct view *other;
+		wl_list_for_each(other, &server->views, link) {
+			if (shares_workspace(view, other) && !other->floating) {
+				mode = VIEW_NORMAL;
+				break;
+			}
+		}
+	}
+	if (mode == VIEW_NORMAL && !view->floating) {
+		restore_workspace_tiles(view);
+	}
 	wl_list_insert(server->views.prev, &view->link);
-	set_mode(view, mode);
+	if (mode == VIEW_NORMAL) {
+		view->mode = VIEW_NORMAL;
+		reflow(server, ANIM_OPEN);
+	} else {
+		set_mode(view, mode);
+	}
 	view_focus(server, view);
 	const char *app_id = view_app_id(view);
 	view->capture = capture_window_open(server, view->surface,

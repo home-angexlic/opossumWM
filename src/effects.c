@@ -197,7 +197,7 @@ static void drop_gradients(struct wlr_buffer *ramps[BORDER_GRADIENT_STEPS]) {
 	}
 }
 
-bool effects_use_clip(const struct effect_options *options) {
+static bool effects_use_clip(const struct effect_options *options) {
 	if (options->decorations || options->shadows || options->blur) {
 		return true;
 	}
@@ -469,10 +469,10 @@ static void update_gradient(struct window_style *style, struct wlr_scene_tree *c
 
 void effects_window_update(struct server *server, struct window_style *style,
 		struct wlr_scene_tree *content, struct wlr_box geometry, double scale, float life, float focus,
-		float opacity, bool framed, bool floating, bool show_border) {
+		float opacity, bool framed, bool floating, bool show_border, bool tiled) {
 	const struct effect_options *options = &server->config.effects;
 	struct wlr_box clip = geometry;
-	if (!effects_use_clip(options)) {
+	if (!tiled && !effects_use_clip(options)) {
 		clip = (struct wlr_box){0};
 	}
 	if (!wlr_box_equal(&style->clip, &clip)) {
@@ -765,7 +765,7 @@ void effects_schedule(struct wlr_output *output) {
 
 void effects_snapshot(struct server *server, struct wlr_output *output,
 		struct wlr_scene_tree *content, struct appearance from, int dx, int dy,
-		enum animation_event event) {
+		enum animation_event event, struct wlr_scene_tree *parent) {
 	const struct animation_settings *settings = &server->config.effects.animations[event];
 	uint64_t now = animation_now();
 	if (settings->duration_ms == 0 || server->ghost_layer == NULL || now == 0 || server->stopping || output == NULL ||
@@ -776,7 +776,7 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 	if (ghost == NULL) {
 		return;
 	}
-	ghost->tree = wlr_scene_tree_create(server->ghost_layer);
+	ghost->tree = wlr_scene_tree_create(parent != NULL ? parent : server->ghost_layer);
 	if (ghost->tree == NULL) {
 		free(ghost);
 		return;

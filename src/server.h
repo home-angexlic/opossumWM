@@ -72,6 +72,7 @@ struct server {
 	struct wlr_box drag_box;
 	double drag_x, drag_y;
 	uint32_t drag_edges;
+	bool drag_retile;
 	uint32_t blocked_button;
 
 	struct wl_event_source *layout_idle;
@@ -134,6 +135,7 @@ void input_reset_focus(struct server *server);
 bool layer_init(struct server *server);
 void layer_finish(struct server *server);
 void layer_arrange(struct server *server);
+bool layer_effects_frame(struct server *server, struct wlr_output *output, uint64_t now);
 void layer_output_removed(struct server *server, struct wlr_output *output);
 bool layer_popup_box(struct server *server, struct wlr_surface *surface, struct wlr_box *box);
 void layer_pointer_focus(struct server *server, struct wlr_surface *surface);
