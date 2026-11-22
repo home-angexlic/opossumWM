@@ -36,6 +36,8 @@ struct view {
 #ifdef WLR_HAS_XWAYLAND
 	struct wlr_xwayland_surface *x11;
 	struct wl_listener associate, dissociate, request_configure, set_geometry;
+	struct wl_listener set_parent, set_window_type, set_size_hints;
+	bool steam_dialog;
 #endif
 	bool unmanaged;
 	struct wlr_scene_tree *tree;
@@ -81,10 +83,76 @@ static bool visible(struct view *view) {
 	return view != NULL && view->mapped && view->tree->node.enabled;
 }
 
+#ifdef WLR_HAS_XWAYLAND
+enum { STEAM_DIALOG_WIDTH = 960, STEAM_DIALOG_HEIGHT = 720 };
+
+static bool steam_class(const char *name) {
+	return name != NULL && (strcasecmp(name, "steam") == 0 || strcasecmp(name, "steamwebhelper") == 0);
+}
+
+static bool steam_client(struct wlr_xwayland_surface *surface) {
+	return steam_class(surface->class) || steam_class(surface->instance);
+}
+
+static bool steam_dialog_window(struct wlr_xwayland_surface *surface) {
+	bool steam = steam_client(surface);
+	if (steam && (surface->modal ||
+			wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG) ||
+			wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_SPLASH))) {
+		return true;
+	}
+	const char *title = surface->title;
+	if (title == NULL) {
+		return false;
+	}
+	if (strcasecmp(title, "Updating Steam") == 0 || strcasecmp(title, "Steam Update") == 0 ||
+			strcasecmp(title, "Steam - Self Updater") == 0 || strcasecmp(title, "Installing Steam") == 0) {
+		return true;
+	}
+	if (!steam) {
+		return false;
+	}
+	if (strcasecmp(title, "Steam Settings") == 0 || strcasecmp(title, "Settings") == 0 ||
+			strcasecmp(title, "Steam Login") == 0 || strcasecmp(title, "Sign in to Steam") == 0) {
+		return true;
+	}
+	const xcb_size_hints_t *hints = surface->size_hints;
+	return strcasecmp(title, "Steam") == 0 && hints != NULL &&
+		(hints->flags & XCB_ICCCM_SIZE_HINT_P_MAX_SIZE) &&
+		hints->max_width > 0 && hints->max_width <= 640 && hints->max_height > 0 && hints->max_height <= 480;
+}
+
+static bool x11_is_dialog(struct view *view) {
+	struct wlr_xwayland_surface *surface = view->x11;
+	return view->steam_dialog || surface->parent != NULL || surface->modal ||
+		wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG) ||
+		wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_UTILITY) ||
+		wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_SPLASH);
+}
+
+static struct view *steam_dialog_parent(struct view *view) {
+	struct view *candidate;
+	wl_list_for_each_reverse(candidate, &view->server->views, link) {
+		if (candidate != view && candidate->x11 != NULL && candidate->x11->parent == NULL &&
+				!candidate->dialog && steam_client(candidate->x11) &&
+				candidate->x11->title != NULL && strcasecmp(candidate->x11->title, "Steam") == 0 &&
+				(!view->mapped || (candidate->output == view->output && candidate->workspace == view->workspace))) {
+			return candidate;
+		}
+	}
+	return NULL;
+}
+
+static void x11_refresh_dialog(struct view *view);
+#endif
+
 static struct view *view_parent(struct view *view) {
 #ifdef WLR_HAS_XWAYLAND
 	if (view->x11 != NULL) {
-		return view->x11->parent != NULL ? view->x11->parent->data : NULL;
+		if (view->x11->parent != NULL) {
+			return view->x11->parent->data;
+		}
+		return view->steam_dialog ? steam_dialog_parent(view) : NULL;
 	}
 #endif
 	struct wlr_xdg_toplevel *parent = view->toplevel->parent;
@@ -227,6 +295,11 @@ static void handle_new_decoration(struct wl_listener *listener, void *data) {
 static void handle_set_title(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, set_title);
+#ifdef WLR_HAS_XWAYLAND
+	if (view->x11 != NULL) {
+		x11_refresh_dialog(view);
+	}
+#endif
 	capture_window_update(view->capture, view_title(view), view_app_id(view));
 	update_decoration(view);
 }
@@ -234,6 +307,11 @@ static void handle_set_title(struct wl_listener *listener, void *data) {
 static void handle_set_app_id(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, set_app_id);
+#ifdef WLR_HAS_XWAYLAND
+	if (view->x11 != NULL) {
+		x11_refresh_dialog(view);
+	}
+#endif
 	capture_window_update(view->capture, view_title(view), view_app_id(view));
 	update_decoration(view);
 }
@@ -1548,18 +1626,20 @@ static void handle_map(struct wl_listener *listener, void *data) {
 			input_refresh_pointer(view->server);
 			return;
 		}
+		/* Some Steam bootstrappers use the same title as the main client. */
+		view->steam_dialog = steam_dialog_window(x11) ||
+			(steam_client(x11) && x11->title != NULL && strcasecmp(x11->title, "Steam") == 0 &&
+				x11->width > 0 && x11->width <= 560 && x11->height > 0 && x11->height <= 340);
+		view->dialog = x11_is_dialog(view);
 		struct view *parent = view_parent(view);
-		const char *title = x11->title;
-		bool steam_dialog = x11->class != NULL && strcasecmp(x11->class, "steam") == 0 &&
-			title != NULL && (strcasecmp(title, "Sign in to Steam") == 0 ||
-				strcasecmp(title, "Steam Login") == 0 || strcasecmp(title, "Steam Settings") == 0);
-		view->dialog = x11->parent != NULL || x11->modal || steam_dialog ||
-			wlr_xwayland_surface_has_window_type(x11, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG) ||
-			wlr_xwayland_surface_has_window_type(x11, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_UTILITY) ||
-			wlr_xwayland_surface_has_window_type(x11, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_SPLASH);
+		struct wlr_box geometry = {0, 0, x11->width, x11->height};
+		if (view->steam_dialog) {
+			geometry.width = clamp(geometry.width, 1, STEAM_DIALOG_WIDTH);
+			geometry.height = clamp(geometry.height, 1, STEAM_DIALOG_HEIGHT);
+		}
 		enum view_mode mode = x11->fullscreen ? VIEW_FULLSCREEN :
 			x11->maximized_horz && x11->maximized_vert ? VIEW_MAXIMIZED : VIEW_NORMAL;
-		map_view(view, parent, NULL, (struct wlr_box){0, 0, x11->width, x11->height}, view->dialog, mode);
+		map_view(view, parent, NULL, geometry, view->dialog, mode);
 		return;
 	}
 #endif
@@ -1808,6 +1888,9 @@ static void x11_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->dissociate.link);
 	wl_list_remove(&view->destroy.link);
 	wl_list_remove(&view->request_configure.link);
+	wl_list_remove(&view->set_parent.link);
+	wl_list_remove(&view->set_window_type.link);
+	wl_list_remove(&view->set_size_hints.link);
 	wl_list_remove(&view->set_geometry.link);
 	wl_list_remove(&view->request_move.link);
 	wl_list_remove(&view->request_resize.link);
@@ -1815,6 +1898,57 @@ static void x11_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&view->request_fullscreen.link);
 	view->x11->data = NULL;
 	free(view);
+}
+
+static void x11_refresh_dialog(struct view *view) {
+	if (!view->mapped || view->unmanaged) {
+		return;
+	}
+	bool was_steam_dialog = view->steam_dialog;
+	view->steam_dialog |= steam_dialog_window(view->x11);
+	bool new_dialog = !view->dialog && x11_is_dialog(view);
+	if (new_dialog || (view->steam_dialog && !was_steam_dialog)) {
+		view->dialog = true;
+		view->allow_fullscreen = false;
+		struct placement place = config_placement(&view->server->config, view_app_id(view), view_title(view));
+		if ((place.fields & RULE_FLOATING) == 0) {
+			view->floating = true;
+		}
+		if (view->steam_dialog) {
+			view->float_box.width = clamp(view->float_box.width, 1, STEAM_DIALOG_WIDTH);
+			view->float_box.height = clamp(view->float_box.height, 1, STEAM_DIALOG_HEIGHT);
+		}
+		/* Retile the parent before centering over its new geometry. */
+		set_mode(view, VIEW_NORMAL);
+		if (view->floating) {
+			center_floating(view, view_parent(view));
+			if (visible(view)) {
+				present(view, view->float_box, ANIM_MOVE);
+			}
+		}
+	}
+	struct view *parent = view_parent(view);
+	if (visible(view) && visible(parent) && parent != view) {
+		raise_with_dialogs(view, 0);
+	}
+}
+
+static void x11_set_parent(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct view *view = wl_container_of(listener, view, set_parent);
+	x11_refresh_dialog(view);
+}
+
+static void x11_set_window_type(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct view *view = wl_container_of(listener, view, set_window_type);
+	x11_refresh_dialog(view);
+}
+
+static void x11_set_size_hints(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct view *view = wl_container_of(listener, view, set_size_hints);
+	x11_refresh_dialog(view);
 }
 
 static void x11_request_configure(struct wl_listener *listener, void *data) {
@@ -1836,6 +1970,10 @@ static void x11_request_configure(struct wl_listener *listener, void *data) {
 		int height = event->mask & XCB_CONFIG_WINDOW_HEIGHT ? event->height : floating->height;
 		struct wlr_box previous = *floating;
 		resize_floating(view, floating, width, height);
+		if (view->steam_dialog) {
+			floating->width = clamp(floating->width, 1, STEAM_DIALOG_WIDTH);
+			floating->height = clamp(floating->height, 1, STEAM_DIALOG_HEIGHT);
+		}
 		if (view->dialog) {
 			floating->x += (previous.width - floating->width) / 2;
 			floating->y += (previous.height - floating->height) / 2;
@@ -1924,6 +2062,9 @@ static void handle_new_xwayland_surface(struct wl_listener *listener, void *data
 	listen_for(&surface->events.set_title, &view->set_title, handle_set_title);
 	listen_for(&surface->events.set_class, &view->set_app_id, handle_set_app_id);
 	listen_for(&surface->events.request_configure, &view->request_configure, x11_request_configure);
+	listen_for(&surface->events.set_parent, &view->set_parent, x11_set_parent);
+	listen_for(&surface->events.set_window_type, &view->set_window_type, x11_set_window_type);
+	listen_for(&surface->events.set_size_hints, &view->set_size_hints, x11_set_size_hints);
 	listen_for(&surface->events.set_geometry, &view->set_geometry, x11_set_geometry);
 	listen_for(&surface->events.request_move, &view->request_move, x11_request_move);
 	listen_for(&surface->events.request_resize, &view->request_resize, x11_request_resize);
