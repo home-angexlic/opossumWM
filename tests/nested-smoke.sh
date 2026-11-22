@@ -736,10 +736,10 @@ wait_log "$log/graphite.log" 'mode tiled, 528x708 at 556,16'
 wait_for_frame background 500 8
 wait_for_frame '#254b3d' 810 345
 xdotool mousemove --window "$host_window" 550 345 sleep 0.1 \
-	keydown Super_L mousedown 1 sleep 0.12 mousemove --window "$host_window" 650 345 \
-	sleep 0.12 mouseup 1 keyup Super_L
-wait_log "$log/alpha.log" "$configure\(623, 708,"
-wait_log "$log/beta.log" "$configure\(433, 708,"
+	keydown Super_L mousedown 3 sleep 0.12 mousemove --window "$host_window" 650 345 \
+	sleep 0.12 mouseup 3 keyup Super_L
+wait_log "$log/alpha.log" "$configure\(628, 708,"
+wait_log "$log/beta.log" "$configure\(428, 708,"
 xdotool mousemove --window "$host_window" 850 345 sleep 0.1 click 1
 xdotool key super+q
 wait_for_frame solid 500 8

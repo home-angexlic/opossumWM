@@ -37,7 +37,7 @@ struct view {
 #ifdef WLR_HAS_XWAYLAND
 	struct wlr_xwayland_surface *x11;
 	struct wl_listener associate, dissociate, request_configure, set_geometry;
-	struct wl_listener set_parent, set_window_type, set_size_hints;
+	struct wl_listener set_window_type, set_size_hints;
 	bool steam_dialog;
 #endif
 	bool unmanaged;
@@ -68,7 +68,7 @@ struct view {
 	struct wl_listener destroy;
 	struct wl_listener request_maximize;
 	struct wl_listener request_fullscreen;
-	struct wl_listener set_title, set_app_id;
+	struct wl_listener set_title, set_app_id, set_parent;
 	struct wlr_xdg_toplevel_decoration_v1 *decoration;
 	struct wl_listener decoration_request, decoration_destroy;
 };
@@ -150,18 +150,51 @@ static struct view *steam_dialog_parent(struct view *view) {
 static void x11_refresh_dialog(struct view *view);
 #endif
 
+static bool dialog_same_app(struct view *view, struct view *candidate) {
+#ifdef WLR_HAS_XWAYLAND
+	if (view->x11 != NULL) {
+		if (candidate->x11 == NULL) {
+			return false;
+		}
+		struct wlr_xwayland_surface *a = view->x11, *b = candidate->x11;
+		return (a->pid > 0 && a->pid == b->pid) ||
+			(a->class != NULL && *a->class != '\0' && b->class != NULL &&
+			 strcasecmp(a->class, b->class) == 0);
+	}
+#endif
+	return candidate->toplevel != NULL &&
+		wl_resource_get_client(view->toplevel->resource) == wl_resource_get_client(candidate->toplevel->resource);
+}
+
 static struct view *view_parent(struct view *view) {
 #ifdef WLR_HAS_XWAYLAND
 	if (view->x11 != NULL) {
 		if (view->x11->parent != NULL) {
 			return view->x11->parent->data;
 		}
-		return view->steam_dialog ? steam_dialog_parent(view) : NULL;
-	}
+		if (view->steam_dialog) {
+			struct view *steam = steam_dialog_parent(view);
+			if (steam != NULL) {
+				return steam;
+			}
+		}
+	} else
 #endif
-	struct wlr_xdg_toplevel *parent = view->toplevel->parent;
-	struct wlr_scene_tree *tree = parent != NULL ? parent->base->data : NULL;
-	return tree != NULL ? tree->node.data : NULL;
+	if (view->toplevel->parent != NULL) {
+		struct wlr_scene_tree *tree = view->toplevel->parent->base->data;
+		return tree != NULL ? tree->node.data : NULL;
+	}
+	if (view->dialog) {
+		struct view *candidate;
+		wl_list_for_each(candidate, &view->server->overview_windows, overview_link) {
+			if (candidate != view && !candidate->dialog && !candidate->scratch_hidden &&
+					(!view->mapped || (candidate->output == view->output &&
+					 candidate->workspace == view->workspace)) && dialog_same_app(view, candidate)) {
+				return candidate;
+			}
+		}
+	}
+	return NULL;
 }
 
 static bool view_descends_from(struct view *view, struct view *ancestor) {
@@ -867,7 +900,8 @@ static void reflow_output(struct output *output, enum animation_event event, int
 			view->reveal_y = dy;
 		}
 		set_shown(view, shown);
-		struct wlr_scene_tree *layer = above_fullscreen ? server->fullscreen_layer : server->view_layer;
+		struct wlr_scene_tree *layer = above_fullscreen ? server->fullscreen_layer :
+			view->dialog && view->floating ? server->dialog_layer : server->view_layer;
 		if (view->tree->node.parent != layer) {
 			wlr_scene_node_reparent(&view->tree->node, layer);
 		}
@@ -932,7 +966,7 @@ void view_update_config(struct server *server, const struct config *previous) {
 			struct workspace *workspace = &output->workspaces[i];
 			if (server->config.layouts[i] != previous->layouts[i]) {
 				workspace->layout = server->config.layouts[i];
-				workspace->split = workspace->layout == LAYOUT_MASTER ? 55 : 50;
+				workspace->split = workspace->layout == LAYOUT_MASTER ? 5500 : SPLIT_HALF;
 			}
 			if (server->config.master_count != previous->master_count) {
 				workspace->master_count = server->config.master_count;
@@ -1157,7 +1191,7 @@ void view_cycle_layout(struct server *server) {
 	}
 	struct workspace *ws = &output->workspaces[output->workspace];
 	ws->layout = (ws->layout + 1) % LAYOUT_COUNT;
-	ws->split = ws->layout == LAYOUT_MASTER ? 55 : 50;
+	ws->split = ws->layout == LAYOUT_MASTER ? 5500 : SPLIT_HALF;
 	reflow(server, ANIM_EVENT_COUNT);
 }
 
@@ -1205,6 +1239,10 @@ static void center_floating(struct view *view, struct view *parent) {
 	struct wlr_box area;
 	output_usable_box(view->server, view->output, &area);
 	area = layout_inset(area, view->server->config.gaps_outer);
+	if (view->dialog) {
+		view->float_box.width = clamp(view->float_box.width, 1, area.width * 4 / 5 > 0 ? area.width * 4 / 5 : 1);
+		view->float_box.height = clamp(view->float_box.height, 1, area.height * 4 / 5 > 0 ? area.height * 4 / 5 : 1);
+	}
 	struct wlr_box center = parent != NULL && parent->mapped && parent->output == view->output ?
 		parent->box : area;
 	view->float_box.x = center.x + (center.width - view->float_box.width) / 2;
@@ -1399,7 +1437,7 @@ void view_direction(struct server *server, int dx, int dy, bool move, bool resiz
 			return;
 		}
 		struct workspace *ws = &output->workspaces[view->workspace];
-		ws->split = clamp(ws->split + (dx + dy) * 5, 20, 80);
+		ws->split = clamp(ws->split + (dx + dy) * 500, 2000, 8000);
 	} else {
 		struct view *target = neighbor(view, dx, dy, true);
 		if (target == NULL) {
@@ -1478,7 +1516,7 @@ bool view_start_split_drag(struct server *server, struct view *hit) {
 	server->split_drag_output = device;
 	server->split_drag_horizontal = horizontal;
 	server->split_drag_start = cursor;
-	server->split_drag_ratio = workspace->split;
+	server->split_drag_ratio = server->split_drag_pending = workspace->split;
 	server->split_drag_length = length - gap;
 	return true;
 }
@@ -1488,12 +1526,23 @@ void view_split_drag_motion(struct server *server) {
 	if (output == NULL) {
 		return;
 	}
-	struct workspace *workspace = &output->workspaces[output->workspace];
 	double cursor = server->split_drag_horizontal ? server->cursor->x : server->cursor->y;
 	int split = clamp(server->split_drag_ratio +
-		lround((cursor - server->split_drag_start) * 100 / server->split_drag_length), 20, 80);
-	if (split != workspace->split) {
-		workspace->split = split;
+		lround((cursor - server->split_drag_start) * SPLIT_SCALE / server->split_drag_length), 2000, 8000);
+	if (split != server->split_drag_pending) {
+		server->split_drag_pending = split;
+		effects_schedule(output->device);
+	}
+}
+
+void view_apply_split_drag(struct output *output) {
+	struct server *server = output->server;
+	if (server->split_drag_output != output->device) {
+		return;
+	}
+	struct workspace *workspace = &output->workspaces[output->workspace];
+	if (workspace->split != server->split_drag_pending) {
+		workspace->split = server->split_drag_pending;
 		reflow_output(output, ANIM_RESIZE, 0, 0);
 	}
 }
@@ -1635,6 +1684,12 @@ static void order_dropped_tile(struct view *drag, struct output *output) {
 }
 
 void view_end_drag(struct server *server, bool relocate) {
+	if (relocate && server->split_drag_output != NULL) {
+		struct output *output = output_find(server, server->split_drag_output);
+		if (output != NULL) {
+			view_apply_split_drag(output);
+		}
+	}
 	server->split_drag_output = NULL;
 	struct view *view = server->drag_view;
 	if (view == NULL) {
@@ -1714,9 +1769,9 @@ static void overview_request_activate(struct wl_listener *listener, void *data) 
 static void overview_draw(struct server *server) {
 	struct wlr_box bounds;
 	wlr_output_layout_get_box(server->output_layout, server->overview_output, &bounds);
-	enum { MAX_OVERVIEW_ROWS = 7 };
-	struct overview_row rows[MAX_OVERVIEW_ROWS];
-	size_t capacity = clamp((bounds.height - 48) / 52, 1, MAX_OVERVIEW_ROWS);
+	struct overview_row rows[OVERVIEW_CARDS];
+	size_t columns;
+	size_t capacity = effects_overview_capacity(bounds, &columns);
 	size_t index = 0;
 	struct view *view;
 	wl_list_for_each(view, &server->overview_windows, overview_link) {
@@ -1725,7 +1780,7 @@ static void overview_draw(struct server *server) {
 		}
 		index++;
 	}
-	size_t first = index < capacity ? 0 : index - capacity + 1;
+	size_t first = index / capacity * capacity;
 	size_t count = 0, position = 0;
 	wl_list_for_each(view, &server->overview_windows, overview_link) {
 		if (position++ < first) {
@@ -1737,12 +1792,19 @@ static void overview_draw(struct server *server) {
 			.title = title != NULL && *title != '\0' ? title : app_id != NULL ? app_id : "Window",
 			.app_id = app_id != NULL ? app_id : "",
 			.workspace = view->workspace + 1,
+			.surface = view->surface,
 		};
 		if (count == capacity) {
 			break;
 		}
 	}
-	effects_overview_draw(server, bounds, rows, count, index - first);
+	if (count < columns && count != 0) {
+		columns = count;
+	}
+	server->overview_first = first;
+	server->overview_count = count;
+	server->overview_columns = columns;
+	effects_overview_draw(server, bounds, rows, count, index - first, columns);
 }
 
 void view_overview_finish(struct server *server, bool activate) {
@@ -1750,6 +1812,7 @@ void view_overview_finish(struct server *server, bool activate) {
 	server->overview_selected = NULL;
 	server->overview_output = NULL;
 	server->overview_hold_alt = false;
+	server->overview_motion.duration = 0;
 	if (server->overview_panel != NULL) {
 		wlr_scene_node_destroy(&server->overview_panel->node);
 		server->overview_panel = NULL;
@@ -1759,6 +1822,34 @@ void view_overview_finish(struct server *server, bool activate) {
 		view_activate_pending(server);
 	}
 	input_refresh_pointer(server);
+}
+
+void view_overview_click(struct server *server) {
+	struct wlr_scene_buffer *panel = server->overview_panel;
+	size_t columns = server->overview_columns, count = server->overview_count;
+	if (panel != NULL && count != 0 && columns != 0 && panel->dst_width > 0 && panel->dst_height > 0) {
+		struct wlr_box box = server->overview_box;
+		double x = (server->cursor->x - panel->node.x) * box.width / panel->dst_width;
+		double y = (server->cursor->y - panel->node.y) * box.height / panel->dst_height;
+		int width = (box.width - 24) / (int)columns;
+		size_t rows = (count + columns - 1) / columns;
+		int height = (box.height - 36) / (int)rows;
+		if (x >= 12 && y >= 18 && x < 12 + width * columns && y < 18 + height * rows) {
+			size_t card = (size_t)((y - 18) / height) * columns + (size_t)((x - 12) / width);
+			if (card < count) {
+				size_t index = server->overview_first + card;
+				struct view *view;
+				wl_list_for_each(view, &server->overview_windows, overview_link) {
+					if (index-- == 0) {
+						server->overview_selected = view;
+						view_overview_finish(server, true);
+						return;
+					}
+				}
+			}
+		}
+	}
+	view_overview_finish(server, false);
 }
 
 void view_overview_step(struct server *server, bool backward, bool hold_alt) {
@@ -1801,6 +1892,13 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 		struct wlr_box geometry, bool floating, enum view_mode mode) {
 	struct server *server = view->server;
 	struct placement place = config_placement(&server->config, view_app_id(view), view_title(view));
+	if (place.dialog) {
+		view->dialog = true;
+		floating = true;
+		if (parent == NULL) {
+			parent = view_parent(view);
+		}
+	}
 	if (view->dialog && mode != VIEW_NORMAL) {
 		mode = VIEW_NORMAL;
 		output = NULL;
@@ -1921,9 +2019,9 @@ static void handle_map(struct wl_listener *listener, void *data) {
 	}
 #endif
 	struct wlr_xdg_toplevel *toplevel = view->toplevel;
-	struct view *parent = view_parent(view);
 	view->dialog = toplevel->parent != NULL ||
 		wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(toplevel) != NULL;
+	struct view *parent = view_parent(view);
 	enum view_mode mode = toplevel->requested.fullscreen ? VIEW_FULLSCREEN :
 		toplevel->requested.maximized ? VIEW_MAXIMIZED : VIEW_NORMAL;
 	map_view(view, parent, toplevel->requested.fullscreen_output,
@@ -2062,10 +2160,60 @@ static void handle_request_resize(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void refresh_dialog(struct view *view, bool reclassify) {
+	if (!view->mapped || view->unmanaged || view->server->stopping) {
+		return;
+	}
+	bool new_dialog = !view->dialog || reclassify;
+	view->dialog = true;
+	view->allow_fullscreen = false;
+	struct placement place = config_placement(&view->server->config, view_app_id(view), view_title(view));
+	struct view *parent = view_parent(view);
+	struct output *output = parent != NULL ? output_find(view->server, parent->output) : NULL;
+	bool moved = output != NULL && (view->output != parent->output || view->workspace != parent->workspace) &&
+		place.output == NULL && (place.fields & RULE_WORKSPACE) == 0;
+	if (moved) {
+		relocate_view(view, output, parent->workspace);
+	}
+	if (new_dialog || moved) {
+		if ((place.fields & RULE_FLOATING) == 0) {
+			view->floating = true;
+		}
+		set_mode(view, VIEW_NORMAL);
+		if (view->floating) {
+			center_floating(view, parent);
+			if (visible(view)) {
+				present(view, view->float_box, ANIM_MOVE);
+			}
+		}
+	}
+	if (visible(view)) {
+		raise_with_dialogs(view, 0);
+	}
+}
+
+static void xdg_set_parent(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct view *view = wl_container_of(listener, view, set_parent);
+	if (view->toplevel->parent != NULL) {
+		refresh_dialog(view, false);
+	}
+}
+
+static void handle_new_dialog(struct wl_listener *listener, void *data) {
+	(void)listener;
+	struct wlr_xdg_dialog_v1 *dialog = data;
+	struct wlr_scene_tree *tree = dialog->xdg_toplevel->base->data;
+	if (tree != NULL) {
+		refresh_dialog(tree->node.data, false);
+	}
+}
+
 static void handle_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, destroy);
 	detach_decoration(view);
+	wl_list_remove(&view->set_parent.link);
 	wl_list_remove(&view->set_title.link);
 	wl_list_remove(&view->set_app_id.link);
 	wl_list_remove(&view->request_move.link);
@@ -2125,6 +2273,7 @@ static void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	toplevel->base->data = view->tree;
 
 	listen_for(&toplevel->events.destroy, &view->destroy, handle_destroy);
+	listen_for(&toplevel->events.set_parent, &view->set_parent, xdg_set_parent);
 	listen_for(&toplevel->events.set_title, &view->set_title, handle_set_title);
 	listen_for(&toplevel->events.set_app_id, &view->set_app_id, handle_set_app_id);
 	listen_for(&toplevel->events.request_move, &view->request_move, handle_request_move);
@@ -2198,30 +2347,8 @@ static void x11_refresh_dialog(struct view *view) {
 	}
 	bool was_steam_dialog = view->steam_dialog;
 	view->steam_dialog |= steam_dialog_window(view->x11);
-	bool new_dialog = !view->dialog && x11_is_dialog(view);
-	if (new_dialog || (view->steam_dialog && !was_steam_dialog)) {
-		view->dialog = true;
-		view->allow_fullscreen = false;
-		struct placement place = config_placement(&view->server->config, view_app_id(view), view_title(view));
-		if ((place.fields & RULE_FLOATING) == 0) {
-			view->floating = true;
-		}
-		if (view->steam_dialog) {
-			view->float_box.width = clamp(view->float_box.width, 1, STEAM_DIALOG_WIDTH);
-			view->float_box.height = clamp(view->float_box.height, 1, STEAM_DIALOG_HEIGHT);
-		}
-		/* Retile the parent before centering over its new geometry. */
-		set_mode(view, VIEW_NORMAL);
-		if (view->floating) {
-			center_floating(view, view_parent(view));
-			if (visible(view)) {
-				present(view, view->float_box, ANIM_MOVE);
-			}
-		}
-	}
-	struct view *parent = view_parent(view);
-	if (visible(view) && visible(parent) && parent != view) {
-		raise_with_dialogs(view, 0);
+	if (x11_is_dialog(view)) {
+		refresh_dialog(view, view->steam_dialog && !was_steam_dialog);
 	}
 }
 
@@ -2267,6 +2394,12 @@ static void x11_request_configure(struct wl_listener *listener, void *data) {
 			floating->height = clamp(floating->height, 1, STEAM_DIALOG_HEIGHT);
 		}
 		if (view->dialog) {
+			struct wlr_box area;
+			output_usable_box(view->server, view->output, &area);
+			int max_width = area.width > 0 ? area.width * 4 / 5 : previous.width;
+			int max_height = area.height > 0 ? area.height * 4 / 5 : previous.height;
+			floating->width = clamp(floating->width, 1, max_width > 0 ? max_width : 1);
+			floating->height = clamp(floating->height, 1, max_height > 0 ? max_height : 1);
 			floating->x += (previous.width - floating->width) / 2;
 			floating->y += (previous.height - floating->height) / 2;
 		}
@@ -2547,15 +2680,20 @@ bool view_init(struct server *server) {
 	listen_for(&server->shell->events.new_popup, &server->new_popup, handle_new_popup);
 	listen_for(&server->output_layout->events.change, &server->layout_change, handle_layout_change);
 	struct wlr_xdg_decoration_manager_v1 *decorations = wlr_xdg_decoration_manager_v1_create(server->display);
-	if (decorations == NULL || wlr_xdg_wm_dialog_v1_create(server->display, 1) == NULL) {
+	struct wlr_xdg_wm_dialog_v1 *dialogs = wlr_xdg_wm_dialog_v1_create(server->display, 1);
+	if (decorations == NULL || dialogs == NULL) {
 		wlr_log(WLR_ERROR, "Could not create xdg-decoration or xdg-dialog");
 		return false;
 	}
+	listen_for(&dialogs->events.new_dialog, &server->new_dialog, handle_new_dialog);
 	listen_for(&decorations->events.new_toplevel_decoration, &server->new_decoration, handle_new_decoration);
 	return true;
 }
 
 void view_finish(struct server *server) {
+	if (server->new_dialog.notify != NULL) {
+		wl_list_remove(&server->new_dialog.link);
+	}
 	if (server->overview_panel != NULL) {
 		view_overview_finish(server, false);
 	}

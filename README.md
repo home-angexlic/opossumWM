@@ -42,7 +42,7 @@ makepkg -si
 
 - **Tiling and window controls.** Dwindle, master-stack, and monocle layouts with adjustable gaps and master count. Drag tiles, float windows, or tuck one away in the scratchpad.
 - **Independent monitors.** Nine workspaces per monitor with remembered layout and focus. Configure each connector’s resolution, refresh rate, position, scale, and rotation.
-- **Window switcher.** Alt+Tab opens a built-in list of Wayland and XWayland windows across workspaces and monitors.
+- **Window switcher.** Alt+Tab opens a built-in grid of Wayland and XWayland windows across workspaces and monitors.
 - **Editable appearance.** Set background and border colors, gradients, shadows, opacity, and animation timing directly. The optional `opossumwm-fx` build adds GPU rounding and blur through SceneFX.
 - **Desktop integration.** Foot, Waybar, Rofi, Mako, and a PolicyKit agent for direct sessions. Optional XWayland supports X11 applications. Monitor and window sharing use PipeWire and `xdg-desktop-portal-wlr` 0.9.0 or newer. [Desktop setup](docs/desktop.md)
 
@@ -54,10 +54,11 @@ makepkg -si
 | --- | --- |
 | Super+Enter | Open a terminal |
 | Super+D | Open the app launcher |
-| Alt+Tab | Cycle open windows. Release Alt to switch or press Escape to cancel |
+| Alt+Tab | Zoom out to the window grid. Release Alt to switch or press Escape to cancel |
 | Super+1–9 | Switch workspaces on the selected monitor |
 | Super+Shift+1–9 | Send a window to another workspace |
-| Super+left drag | Drag a divider to resize tiles, or drag inside a window to move it |
+| Super+left drag | Move a window |
+| Super+right drag | Resize tiles at a divider or resize a floating window |
 | Super+Space | Cycle the layout |
 | Super+Shift+R | Reload the config |
 | Super+Shift+Escape | Exit the session |
@@ -85,9 +86,9 @@ makepkg -si
 | Super+F or Super+M | Toggle fullscreen or maximize |
 | Super+Shift+arrow | Move a floating window or swap two tiled windows |
 | Super+Ctrl+arrow | Resize a floating window or adjust the main tile split |
-| Super+left drag | Drag near the main divider to resize both sides. Drag elsewhere to move the window |
+| Super+left drag | Move a window. Tiles snap back into the layout on release |
 | Super+1–9 during a left drag | Carry the window to a numbered workspace |
-| Super+right drag | Resize a floating window |
+| Super+right drag | Resize both tiles near a divider, or resize a floating window |
 | Super+Shift+S | Put the focused window in the single-window scratchpad |
 | Super+S | Show or hide the scratchpad window |
 | Super+Shift+Escape | End the opossumWM session |

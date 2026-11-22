@@ -12,7 +12,7 @@ enum layout_kind {
 	LAYOUT_COUNT,
 };
 
-enum { MASTER_COUNT_MAX = 32 };
+enum { MASTER_COUNT_MAX = 32, SPLIT_SCALE = 10000, SPLIT_HALF = SPLIT_SCALE / 2 };
 
 struct layout {
 	struct wlr_box remaining;

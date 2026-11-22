@@ -116,6 +116,7 @@ static void handle_frame(struct wl_listener *listener, void *data) {
 			output->lock_submitted = true;
 		}
 	} else {
+		view_apply_split_drag(output);
 		active = view_effects_frame(server, output->device, timestamp);
 		active |= layer_effects_frame(server, output->device, timestamp);
 		active |= effects_frame(server, output->device, timestamp);

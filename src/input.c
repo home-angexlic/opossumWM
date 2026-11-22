@@ -165,14 +165,12 @@ static bool execute_binding(struct server *server, const struct binding *binding
 			binding->action == BIND_RESIZE);
 		break;
 	case BIND_DRAG:
+		return view != NULL && view_start_drag(view, 0, true);
+	case BIND_DRAG_RESIZE:
 		if (view_start_split_drag(server, view)) {
 			return true;
 		}
-		/* A grab away from the divider moves the window. */
-		/* fall through */
-	case BIND_DRAG_RESIZE:
-		return view != NULL && view_start_drag(view, binding->action == BIND_DRAG_RESIZE ?
-			WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM : 0, binding->action == BIND_DRAG);
+		return view != NULL && view_start_drag(view, WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM, false);
 	}
 	return true;
 }
@@ -562,18 +560,21 @@ static void confine_fullscreen_cursor(struct server *server) {
 	}
 }
 
-static bool apply_pointer_constraint(struct server *server, double x, double y) {
-	struct wlr_pointer_constraint_v1 *constraint = server->active_constraint;
-	if (constraint == NULL) {
+static bool locked_game_pointer(struct server *server) {
+	if (server->active_constraint == NULL) {
 		return false;
 	}
 	if (binding_modifiers(wlr_seat_get_keyboard(server->seat)) & WLR_MODIFIER_LOGO) {
 		update_pointer_constraint(server, NULL, 0, 0);
 		return false;
 	}
-	if (constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED) {
-		wlr_cursor_warp_closest(server->cursor, NULL, x, y);
-		return true;
+	return server->active_constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED;
+}
+
+static void apply_pointer_constraint(struct server *server, double x, double y) {
+	struct wlr_pointer_constraint_v1 *constraint = server->active_constraint;
+	if (constraint == NULL) {
+		return;
 	}
 	double nx = server->cursor->x, ny = server->cursor->y;
 	double x1, y1, x2, y2, sx, sy;
@@ -588,14 +589,13 @@ static bool apply_pointer_constraint(struct server *server, double x, double y) 
 	}
 	if (!wlr_region_confine(&constraint->region, x1, y1, x2, y2, &sx, &sy)) {
 		wlr_cursor_warp_closest(server->cursor, NULL, x, y);
-		return false;
+		return;
 	}
 	if (sx != x2 || sy != y2) {
 		double fraction_x = x2 == x1 ? 0 : (sx - x1) / (x2 - x1);
 		double fraction_y = y2 == y1 ? 0 : (sy - y1) / (y2 - y1);
 		wlr_cursor_warp_closest(server->cursor, NULL, x + (nx - x) * fraction_x, y + (ny - y) * fraction_y);
 	}
-	return false;
 }
 
 static void handle_motion(struct wl_listener *listener, void *data) {
@@ -611,11 +611,12 @@ static void handle_motion(struct wl_listener *listener, void *data) {
 		return;
 	}
 	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
-	double x = server->cursor->x, y = server->cursor->y;
-	wlr_cursor_move(server->cursor, &event->pointer->base, event->delta_x, event->delta_y);
-	if (apply_pointer_constraint(server, x, y)) {
+	if (locked_game_pointer(server)) {
 		return;
 	}
+	double x = server->cursor->x, y = server->cursor->y;
+	wlr_cursor_move(server->cursor, &event->pointer->base, event->delta_x, event->delta_y);
+	apply_pointer_constraint(server, x, y);
 	confine_fullscreen_cursor(server);
 	route_pointer(server, event->time_msec, true);
 }
@@ -624,11 +625,12 @@ static void handle_absolute_motion(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, motion_absolute);
 	struct wlr_pointer_motion_absolute_event *event = data;
 	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
-	double x = server->cursor->x, y = server->cursor->y;
-	wlr_cursor_warp_absolute(server->cursor, &event->pointer->base, event->x, event->y);
-	if (apply_pointer_constraint(server, x, y)) {
+	if (locked_game_pointer(server)) {
 		return;
 	}
+	double x = server->cursor->x, y = server->cursor->y;
+	wlr_cursor_warp_absolute(server->cursor, &event->pointer->base, event->x, event->y);
+	apply_pointer_constraint(server, x, y);
 	confine_fullscreen_cursor(server);
 	route_pointer(server, event->time_msec, true);
 }
@@ -640,7 +642,11 @@ static void handle_button(struct wl_listener *listener, void *data) {
 	if (server->overview_selected != NULL) {
 		if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 			server->blocked_button = event->button;
-			view_overview_finish(server, false);
+			if (event->button == BTN_LEFT) {
+				view_overview_click(server);
+			} else {
+				view_overview_finish(server, false);
+			}
 		}
 		return;
 	}

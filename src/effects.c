@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <math.h>
+#include <limits.h>
 #include <stdio.h>
 #include <pango/pangocairo.h>
 #include <drm_fourcc.h>
@@ -167,14 +168,102 @@ static void overview_label(cairo_t *cr, PangoLayout *layout, const char *text,
 	pango_cairo_show_layout(cr, layout);
 }
 
-void effects_overview_draw(struct server *server, struct wlr_box bounds,
-		const struct overview_row *rows, size_t count, size_t selected) {
-	int width = bounds.width - 32;
-	if (width > 500) {
-		width = 500;
+enum { OVERVIEW_MAX_WIDTH = 1000, OVERVIEW_MAX_HEIGHT = 650, OVERVIEW_MARGIN = 16 };
+
+static int overview_extent(int available, int limit) {
+	int size = available - 2 * OVERVIEW_MARGIN;
+	return size < limit ? size : limit;
+}
+
+size_t effects_overview_capacity(struct wlr_box bounds, size_t *columns) {
+	int width = overview_extent(bounds.width, OVERVIEW_MAX_WIDTH);
+	int height = overview_extent(bounds.height, OVERVIEW_MAX_HEIGHT);
+	if (width < 120 || height < 100) {
+		*columns = 1;
+		return 1;
 	}
-	int height = (int)count * 52 + 24;
-	if (width < 120 || height > bounds.height) {
+	*columns = (size_t)(width / 210);
+	if (*columns == 0) {
+		*columns = 1;
+	}
+	size_t rows = (size_t)(height / 145);
+	if (rows == 0) {
+		rows = 1;
+	}
+	size_t count = rows * *columns;
+	return count < OVERVIEW_CARDS ? count : OVERVIEW_CARDS;
+}
+
+static bool overview_preview(cairo_t *cr, struct wlr_surface *surface, struct wlr_box area) {
+	if (surface == NULL || surface->buffer == NULL || wlr_box_empty(&area)) {
+		return false;
+	}
+	const struct wlr_linux_drm_syncobj_surface_v1_state *sync =
+		wlr_linux_drm_syncobj_v1_get_surface_state(surface);
+	struct wlr_buffer *buffer = surface->buffer->source;
+	struct wlr_shm_attributes shm;
+	if ((sync != NULL && sync->acquire_timeline != NULL) || buffer == NULL ||
+			!wlr_buffer_get_shm(buffer, &shm)) {
+		return false;
+	}
+	void *data;
+	uint32_t format;
+	size_t stride;
+	if (!wlr_buffer_begin_data_ptr_access(buffer, WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride)) {
+		return false;
+	}
+	bool drawn = (format == DRM_FORMAT_XRGB8888 || format == DRM_FORMAT_ARGB8888) && stride <= INT_MAX &&
+		buffer->width > 0 && buffer->height > 0;
+	if (drawn) {
+		cairo_format_t image_format = format == DRM_FORMAT_XRGB8888 ? CAIRO_FORMAT_RGB24 : CAIRO_FORMAT_ARGB32;
+		cairo_surface_t *image = cairo_image_surface_create_for_data(data, image_format,
+			buffer->width, buffer->height, (int)stride);
+		double scale = fmin((double)area.width / buffer->width, (double)area.height / buffer->height);
+		cairo_save(cr);
+		cairo_translate(cr, area.x + (area.width - buffer->width * scale) / 2,
+			area.y + (area.height - buffer->height * scale) / 2);
+		cairo_scale(cr, scale, scale);
+		cairo_set_source_surface(cr, image, 0, 0);
+		cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
+		cairo_rectangle(cr, 0, 0, buffer->width, buffer->height);
+		cairo_fill(cr);
+		cairo_restore(cr);
+		cairo_surface_destroy(image);
+	}
+	wlr_buffer_end_data_ptr_access(buffer);
+	return drawn;
+}
+
+static bool overview_frame(struct server *server, struct wlr_output *output, uint64_t now) {
+	struct wlr_scene_buffer *panel = server->overview_panel;
+	if (panel == NULL || server->overview_output != output || server->overview_motion.duration == 0) {
+		return false;
+	}
+	double progress = animation_progress(&server->overview_motion, now);
+	struct wlr_box box = server->overview_box;
+	double scale = 1 + (server->overview_start_scale - 1) * (1 - progress);
+	int width = lround(box.width * scale), height = lround(box.height * scale);
+	wlr_scene_buffer_set_dest_size(panel, width, height);
+	wlr_scene_buffer_set_opacity(panel, opacity_mix(0.35f, 1, progress));
+	wlr_scene_node_set_position(&panel->node, box.x + (box.width - width) / 2, box.y + (box.height - height) / 2);
+	return server->overview_motion.duration != 0;
+}
+
+void effects_overview_draw(struct server *server, struct wlr_box bounds,
+		const struct overview_row *cards, size_t count, size_t selected, size_t columns) {
+	int width = overview_extent(bounds.width, OVERVIEW_MAX_WIDTH);
+	int preferred_width = 24 + (int)columns * 260;
+	if (preferred_width < width) {
+		width = preferred_width;
+	}
+	int available_height = overview_extent(bounds.height, OVERVIEW_MAX_HEIGHT);
+	int row_count = (int)((count + columns - 1) / columns);
+	int card_height = (available_height - 36) / row_count;
+	if (card_height > 178) {
+		card_height = 178;
+	}
+	int height = row_count * card_height + 36;
+	if (width < 120 || card_height < 55) {
 		return;
 	}
 	struct effect_texture *texture = texture_create(width, height);
@@ -184,50 +273,73 @@ void effects_overview_draw(struct server *server, struct wlr_box bounds,
 	cairo_surface_t *surface = cairo_image_surface_create_for_data(
 		(unsigned char *)texture->pixels, CAIRO_FORMAT_ARGB32, width, height, width * 4);
 	cairo_t *cr = cairo_create(surface);
-	cairo_set_source_rgb(cr, 0.09, 0.10, 0.12);
+	cairo_set_source_rgba(cr, 0.06, 0.07, 0.09, 0.94);
+	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
 	cairo_paint(cr);
+	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
 	PangoLayout *layout = pango_cairo_create_layout(cr);
 	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
 	pango_layout_set_single_paragraph_mode(layout, true);
 	PangoFontDescription *title_font = pango_font_description_from_string("Sans Medium 11");
 	PangoFontDescription *detail_font = pango_font_description_from_string("Sans 9");
+	int card_width = (width - 24) / (int)columns;
 	for (size_t i = 0; i < count; ++i) {
-		int y = 12 + (int)i * 52;
-		if (i == selected) {
-			cairo_set_source_rgb(cr, 0.19, 0.23, 0.31);
-			cairo_rectangle(cr, 10, y, width - 20, 48);
-			cairo_fill(cr);
-			const float *accent = server->config.effects.active_border;
-			cairo_set_source_rgb(cr, accent[0], accent[1], accent[2]);
-			cairo_rectangle(cr, 10, y + 9, 3, 30);
-			cairo_fill(cr);
-		}
+		int x = 12 + (int)(i % columns) * card_width;
+		int y = 18 + (int)(i / columns) * card_height;
+		const float *accent = server->config.effects.active_border;
+		cairo_set_source_rgb(cr, 0.15, 0.17, 0.20);
+		cairo_rectangle(cr, x + 4, y + 4, card_width - 8, card_height - 8);
+		cairo_fill_preserve(cr);
+		cairo_set_source_rgb(cr, i == selected ? accent[0] : 0.27,
+			i == selected ? accent[1] : 0.29, i == selected ? accent[2] : 0.34);
+		cairo_set_line_width(cr, i == selected ? 2 : 1);
+		cairo_stroke(cr);
+		int preview_height = card_height - 58;
 		pango_layout_set_font_description(layout, title_font);
-		overview_label(cr, layout, rows[i].title, 24, y + 5, width - 48, 0.96);
+		if (!overview_preview(cr, cards[i].surface,
+				(struct wlr_box){x + 10, y + 10, card_width - 20, preview_height}) && preview_height >= 28) {
+			pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
+			overview_label(cr, layout, cards[i].app_id, x + 12, y + 10 + (preview_height - 18) / 2,
+				card_width - 24, 0.57);
+			pango_layout_set_alignment(layout, PANGO_ALIGN_LEFT);
+		}
+		overview_label(cr, layout, cards[i].title, x + 12, y + card_height - 42, card_width - 24, 0.96);
 		char detail[160];
-		snprintf(detail, sizeof(detail), "Workspace %u  ·  %s", rows[i].workspace, rows[i].app_id);
+		snprintf(detail, sizeof(detail), "Workspace %u  ·  %s", cards[i].workspace, cards[i].app_id);
 		pango_layout_set_font_description(layout, detail_font);
-		overview_label(cr, layout, detail, 24, y + 27, width - 48, 0.72);
+		overview_label(cr, layout, detail, x + 12, y + card_height - 23, card_width - 24, 0.72);
 	}
 	pango_font_description_free(detail_font);
 	pango_font_description_free(title_font);
 	g_object_unref(layout);
 	cairo_destroy(cr);
-	cairo_surface_finish(surface);
 	cairo_surface_destroy(surface);
+	server->overview_box = (struct wlr_box){
+		bounds.x + (bounds.width - width) / 2, bounds.y + (bounds.height - height) / 2, width, height};
+	server->overview_start_scale = fmin(1.10,
+		fmin((double)(bounds.width - 8) / width, (double)(bounds.height - 8) / height));
 	if (server->overview_panel == NULL) {
 		server->overview_panel = wlr_scene_buffer_create(server->desktop_layer, &texture->base);
 		if (server->overview_panel != NULL) {
 			server->overview_panel->point_accepts_input = ignore_input;
+			struct animation_settings settings = server->config.effects.animations[ANIM_WORKSPACE];
+			if (settings.duration_ms > 150) {
+				settings.duration_ms = 150;
+			}
+			settings.curve = CURVE_EASE_OUT;
+			animation_start(&server->overview_motion, animation_now(), &settings);
 		}
 	} else {
 		wlr_scene_buffer_set_buffer(server->overview_panel, &texture->base);
 	}
 	wlr_buffer_drop(&texture->base);
 	if (server->overview_panel != NULL) {
-		wlr_scene_node_set_position(&server->overview_panel->node,
-			bounds.x + (bounds.width - width) / 2, bounds.y + (bounds.height - height) / 2);
+		wlr_scene_node_set_position(&server->overview_panel->node, server->overview_box.x, server->overview_box.y);
+		wlr_scene_buffer_set_dest_size(server->overview_panel, width, height);
 		wlr_scene_node_raise_to_top(&server->overview_panel->node);
+		if (overview_frame(server, server->overview_output, animation_now())) {
+			effects_schedule(server->overview_output);
+		}
 	}
 }
 
@@ -387,8 +499,9 @@ bool effects_init(struct server *server) {
 		wlr_log(WLR_ERROR, "Could not create the window scene layer");
 		return false;
 	}
+	server->dialog_layer = wlr_scene_tree_create(server->desktop_layer);
 	server->ghost_layer = wlr_scene_tree_create(server->desktop_layer);
-	if (server->ghost_layer == NULL) {
+	if (server->dialog_layer == NULL || server->ghost_layer == NULL) {
 		wlr_log(WLR_ERROR, "Could not create the animation scene layer");
 		return false;
 	}
@@ -997,7 +1110,7 @@ bool effects_frame(struct server *server, struct wlr_output *output, uint64_t no
 	if (server->ghost_layer == NULL) {
 		return false;
 	}
-	bool more = false;
+	bool more = overview_frame(server, output, now);
 	struct ghost *ghost, *next;
 	wl_list_for_each_safe(ghost, next, &server->ghosts, link) {
 		if (output != ghost->output) {

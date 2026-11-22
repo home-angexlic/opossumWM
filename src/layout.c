@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include "layout.h"
 
-static struct wlr_box split_box(struct wlr_box *rest, bool horizontal, int percent, int inner_gap) {
+static struct wlr_box split_box(struct wlr_box *rest, bool horizontal, int ratio, int inner_gap) {
 	struct wlr_box first = *rest;
 	int size = horizontal ? rest->width : rest->height;
 	if (size < 2) {
@@ -10,7 +10,7 @@ static struct wlr_box split_box(struct wlr_box *rest, bool horizontal, int perce
 	}
 	int gap = size > inner_gap + 2 ? inner_gap : 0;
 	int available = size - gap;
-	int part = percent > 0 ? (int)((long long)available * percent / 100) : available / 2;
+	int part = ratio > 0 ? (int)((long long)available * ratio / SPLIT_SCALE) : available / 2;
 	part = part < 1 ? 1 : part >= available ? available - 1 : part;
 	if (horizontal) {
 		first.width = part;
@@ -72,7 +72,7 @@ struct wlr_box layout_next(struct layout *layout) {
 		return take_row(&layout->stack, left, layout->inner_gap);
 	case LAYOUT_DWINDLE:
 		if (left > 1) {
-			return split_box(area, area->width >= area->height, index == 0 ? layout->split : 50,
+			return split_box(area, area->width >= area->height, index == 0 ? layout->split : SPLIT_HALF,
 				layout->inner_gap);
 		}
 		return *area;

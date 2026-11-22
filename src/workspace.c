@@ -45,7 +45,7 @@ void workspace_output_added(struct output *output) {
 	struct server *server = output->server;
 	for (unsigned int i = 0; i < WORKSPACE_COUNT; ++i) {
 		output->workspaces[i].layout = server->config.layouts[i];
-		output->workspaces[i].split = server->config.layouts[i] == LAYOUT_MASTER ? 55 : 50;
+		output->workspaces[i].split = server->config.layouts[i] == LAYOUT_MASTER ? 5500 : SPLIT_HALF;
 		output->workspaces[i].master_count = server->config.master_count;
 	}
 
