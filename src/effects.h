@@ -17,6 +17,7 @@ enum { BORDER_GRADIENT_STEPS = 17 };
 struct effect_options {
 	struct animation_settings animations[ANIM_EVENT_COUNT];
 	bool decorations, shadows, blur, background_enabled;
+	bool launcher_open_custom, launcher_close_custom;
 	int border_size, rounding, shadow_size;
 	enum border_gradient border_gradient;
 	float active_opacity, inactive_opacity, shadow_softness;
@@ -42,6 +43,8 @@ struct window_style {
 };
 
 struct effect_options effects_default_options(void);
+const struct animation_settings *effects_animation(const struct effect_options *effects,
+	enum animation_event event);
 bool effects_configure(struct server *server, const struct effect_options *options);
 struct wlr_renderer *effects_create_renderer(struct wlr_backend *backend);
 bool effects_init(struct server *server);

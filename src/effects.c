@@ -82,6 +82,16 @@ struct effect_options effects_default_options(void) {
 	return options;
 }
 
+const struct animation_settings *effects_animation(const struct effect_options *effects,
+		enum animation_event event) {
+	if (event == ANIM_LAUNCHER_OPEN && !effects->launcher_open_custom) {
+		event = ANIM_OPEN;
+	} else if (event == ANIM_LAUNCHER_CLOSE && !effects->launcher_close_custom) {
+		event = ANIM_CLOSE;
+	}
+	return &effects->animations[event];
+}
+
 struct wlr_renderer *effects_create_renderer(struct wlr_backend *backend) {
 #ifdef OPOSSUMWM_SCENEFX
 	struct wlr_renderer *renderer = fx_renderer_create(backend);
@@ -202,7 +212,7 @@ static bool effects_use_clip(const struct effect_options *options) {
 		return true;
 	}
 	for (size_t i = 0; i < ANIM_EVENT_COUNT; ++i) {
-		if (options->animations[i].duration_ms != 0) {
+		if (effects_animation(options, i)->duration_ms != 0) {
 			return true;
 		}
 	}
@@ -766,7 +776,7 @@ void effects_schedule(struct wlr_output *output) {
 void effects_snapshot(struct server *server, struct wlr_output *output,
 		struct wlr_scene_tree *content, struct appearance from, int dx, int dy,
 		enum animation_event event, struct wlr_scene_tree *parent) {
-	const struct animation_settings *settings = &server->config.effects.animations[event];
+	const struct animation_settings *settings = effects_animation(&server->config.effects, event);
 	uint64_t now = animation_now();
 	if (settings->duration_ms == 0 || server->ghost_layer == NULL || now == 0 || server->stopping || output == NULL ||
 			!output->enabled || from.opacity == 0 || server->ghost_count >= MAX_GHOSTS) {

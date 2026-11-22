@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wlr/types/wlr_layer_shell_v1.h>
@@ -16,6 +17,7 @@ struct layer_surface {
 	struct wlr_scene_tree *tree, *content;
 	struct wl_list link;
 	int width, height;
+	int x, y, open_dx, open_dy, offset_x, offset_y;
 	bool launcher;
 	struct animation opening;
 	float opacity;
@@ -78,7 +80,9 @@ static void arrange_surface(struct layer_surface *layer, struct wlr_box full, st
 	arrange_axis(bounds.y, bounds.height, full.y, full.height, state->desired_height,
 		state->anchor & WLR_EDGE_TOP, state->anchor & WLR_EDGE_BOTTOM,
 		state->margin.top, state->margin.bottom, &box.y, &box.height);
-	wlr_scene_node_set_position(&layer->tree->node, box.x, box.y);
+	layer->x = box.x;
+	layer->y = box.y;
+	wlr_scene_node_set_position(&layer->tree->node, box.x + layer->offset_x, box.y + layer->offset_y);
 	if (box.width != layer->width || box.height != layer->height) {
 		layer->width = box.width;
 		layer->height = box.height;
@@ -228,7 +232,11 @@ bool layer_effects_frame(struct server *server, struct wlr_output *output, uint6
 		if (layer->surface->output != output || layer->opening.duration == 0) {
 			continue;
 		}
-		layer->opacity = opacity_mix(0.18f, 1, animation_progress(&layer->opening, now));
+		double progress = animation_progress(&layer->opening, now);
+		layer->opacity = opacity_mix(0.18f, 1, progress);
+		layer->offset_x = lround(layer->open_dx * (1 - progress));
+		layer->offset_y = lround(layer->open_dy * (1 - progress));
+		wlr_scene_node_set_position(&layer->tree->node, layer->x + layer->offset_x, layer->y + layer->offset_y);
 		wlr_scene_node_for_each_buffer(&layer->content->node, launcher_buffer_opacity, &layer->opacity);
 		active |= layer->opening.duration != 0;
 	}
@@ -239,7 +247,16 @@ static void handle_map(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct layer_surface *layer = wl_container_of(listener, layer, map);
 	if (layer->launcher) {
-		animation_start(&layer->opening, animation_now(), &layer->server->config.effects.animations[ANIM_OPEN]);
+		const struct effect_options *effects = &layer->server->config.effects;
+		const struct animation_settings *settings = effects_animation(effects, ANIM_LAUNCHER_OPEN);
+		animation_start(&layer->opening, animation_now(), settings);
+		layer->open_dx = layer->open_dy = 0;
+		if (effects->launcher_open_custom && layer->opening.duration != 0) {
+			animation_offset(settings, 0, 24, &layer->open_dx, &layer->open_dy);
+		}
+		layer->offset_x = layer->open_dx;
+		layer->offset_y = layer->open_dy;
+		wlr_scene_node_set_position(&layer->tree->node, layer->x + layer->offset_x, layer->y + layer->offset_y);
 		layer->opacity = layer->opening.duration != 0 ? 0.18f : 1;
 		wlr_scene_node_for_each_buffer(&layer->content->node, launcher_buffer_opacity, &layer->opacity);
 		effects_schedule(layer->surface->output);
@@ -251,7 +268,7 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct layer_surface *layer = wl_container_of(listener, layer, unmap);
 	if (layer->launcher && layer->width > 0 && layer->height > 0) {
-		const struct animation_settings *settings = &layer->server->config.effects.animations[ANIM_CLOSE];
+		const struct animation_settings *settings = effects_animation(&layer->server->config.effects, ANIM_LAUNCHER_CLOSE);
 		int dx, dy;
 		animation_offset(settings, 0, 24, &dx, &dy);
 		struct appearance from = {
@@ -260,9 +277,10 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 			.scale = 1,
 		};
 		effects_snapshot(layer->server, layer->surface->output, layer->content,
-			from, -dx, -dy, ANIM_CLOSE, layer->tree->node.parent);
+			from, -dx, -dy, ANIM_LAUNCHER_CLOSE, layer->tree->node.parent);
 	}
 	layer->opening.duration = 0;
+	layer->offset_x = layer->offset_y = 0;
 	layer->width = layer->height = 0;
 	layer_refresh_focus(layer->server);
 	view_schedule_layout(layer->server);

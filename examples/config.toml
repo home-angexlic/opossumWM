@@ -83,9 +83,17 @@
 # opacity = 0.93
 
 # [outputs."DP-1"]
-# width = 1920
-# height = 1080
-# refresh_mhz = 60000
+# mode = "1920x1080@60"
+# rotation = 0
 # scale = 1.0
 # x = 0
 # y = 0
+
+# [animations.launcher_open]
+# style = "slide"
+# direction = "down"
+# duration_ms = 180
+
+# [animations.launcher_close]
+# style = "fade"
+# duration_ms = 120

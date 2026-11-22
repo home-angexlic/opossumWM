@@ -182,10 +182,13 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 static struct wlr_output_mode *configured_mode(struct wlr_output *device,
 		const struct output_rule *rule) {
 	struct wlr_output_mode *mode, *best = NULL;
+	int tolerance = rule->refresh_rounded ? 500 : 0;
 	wl_list_for_each(mode, &device->modes, link) {
+		int difference = abs(mode->refresh - rule->refresh_mhz);
 		if (mode->width == rule->width && mode->height == rule->height &&
-				(rule->refresh_mhz == 0 || mode->refresh == rule->refresh_mhz) &&
-				(best == NULL || mode->refresh > best->refresh)) {
+				(rule->refresh_mhz == 0 || difference <= tolerance) &&
+				(best == NULL || (rule->refresh_mhz == 0 ? mode->refresh > best->refresh :
+					difference < abs(best->refresh - rule->refresh_mhz)))) {
 			best = mode;
 		}
 	}
@@ -215,8 +218,11 @@ static bool set_enabled(struct wlr_output *device, bool enabled, const struct ou
 	} else if (mode != NULL) {
 		wlr_output_state_set_mode(&state, mode);
 	}
-	if (enabled && rule != NULL && rule->scale != 0) {
-		wlr_output_state_set_scale(&state, rule->scale);
+	if (enabled && rule != NULL) {
+		if (rule->scale != 0) {
+			wlr_output_state_set_scale(&state, rule->scale);
+		}
+		wlr_output_state_set_transform(&state, rule->transform);
 	}
 	bool committed = wlr_output_commit_state(device, &state);
 	wlr_output_state_finish(&state);
@@ -257,6 +263,9 @@ static void reload_mode_and_scale(struct wlr_output *device,
 	float scale = after->scale == 0 ? 1 : after->scale;
 	if (scale != device->scale) {
 		wlr_output_state_set_scale(&state, scale);
+	}
+	if (after->transform != device->transform) {
+		wlr_output_state_set_transform(&state, after->transform);
 	}
 	if (state.committed != 0 && !wlr_output_commit_state(device, &state)) {
 		wlr_log(WLR_ERROR, "Could not apply the new monitor settings for %s. Keeping its current settings.",

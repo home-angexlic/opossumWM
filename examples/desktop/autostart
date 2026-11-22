@@ -23,6 +23,11 @@ if [ "${1:-}" = --direct ]; then
             done
         fi
     fi
+    # Register the desktop authentication agent in this login session.
+    agent=${OPOSSUMWM_POLKIT_AGENT-/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1}
+    if [ "$agent" != none ] && [ -x "$agent" ]; then
+        "$agent" &
+    fi
     if [ -x "$config_dir/opossumwm/autostart" ]; then
         exec "$config_dir/opossumwm/autostart"
     fi

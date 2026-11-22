@@ -2,6 +2,7 @@
 #ifndef OPOSSUMWM_CONFIG_H
 #define OPOSSUMWM_CONFIG_H
 
+#include <wayland-server-protocol.h>
 #include <xkbcommon/xkbcommon.h>
 #include "effects.h"
 #include "layout.h"
@@ -56,7 +57,8 @@ struct output_rule {
 	char *name;
 	int width, height, refresh_mhz;
 	int x, y;
-	bool positioned;
+	bool positioned, refresh_rounded;
+	enum wl_output_transform transform;
 	float scale;
 };
 

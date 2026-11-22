@@ -246,6 +246,15 @@ bool desktop_doctor(const char *config_path, const struct config *config) {
 	if (!desktop_has_xwayland()) {
 		puts("[optional] Install xorg-xwayland for X11 applications.");
 	}
+	const char *agent = getenv("OPOSSUMWM_POLKIT_AGENT");
+	if (agent != NULL && strcmp(agent, "none") == 0) {
+		puts("[info] The session PolicyKit agent is disabled by OPOSSUMWM_POLKIT_AGENT.");
+	} else if (executable(agent != NULL ? agent :
+			"/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")) {
+		puts("[ok] A PolicyKit authentication agent is available for direct desktop sessions.");
+	} else {
+		puts("[fix] Install polkit-gnome or set OPOSSUMWM_POLKIT_AGENT to an executable path.");
+	}
 	doctor_portal();
 	return ready;
 }

@@ -35,6 +35,13 @@ opossumwm-session
 
 Direct desktop startup exports the compositor's display details for D-Bus activation and opens Waybar, Mako, and Foot. XWayland starts on demand when installed. Desktop apps load their own styles and user settings. Waybar uses the bundled workspace panel configuration when you have no Waybar configuration. An executable `~/.config/opossumwm/autostart` replaces the default desktop commands in a direct session. Use the same path under `$XDG_CONFIG_HOME` if you set it.
 
+### Drive mounting and authentication
+
+Direct desktop sessions start a PolicyKit authentication agent before running desktop apps. Dolphin uses it to request authentication when UDisks needs permission to mount a drive. Install `udisks2` if your file manager needs drive mounting support and the package is missing. Start a fresh opossumWM login after upgrading.
+
+For a custom desktop session, set `OPOSSUMWM_POLKIT_AGENT` before launching opossumWM to use another executable. Set it to `none` if your own session startup already runs an agent. Nested sessions leave authentication to the host desktop.
+
+
 **Super+Shift+Escape** exits the compositor. If a terminal or launcher fails to open, run `opossumwm --doctor` from the console. Use `WLR_RENDERER=pixman opossumwm` if the default renderer fails to initialize.
 
 ## Lock the screen

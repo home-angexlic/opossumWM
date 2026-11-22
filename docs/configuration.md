@@ -108,7 +108,18 @@ enabled = false
 | `stiffness`, `damping` | Spring curve parameters. Stiffness ranges from 1 to 900 and damping from 1 to 30. |
 | `enabled` | `true` or `false`. Global `false` disables all events. |
 
-Event tables are `window_open`, `window_close`, `window_move`, `window_resize`, `workspace`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. Open, close, workspace, and scratchpad accept a `style` of `slide` or `fade` and a slide `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal.
+Event tables are `window_open`, `window_close`, `window_move`, `window_resize`, `workspace`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. Open, close, workspace, and scratchpad accept a `style` of `slide` or `fade` and a slide `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
+
+```toml
+[animations.launcher_open]
+style = "slide"
+direction = "down"
+duration_ms = 180
+
+[animations.launcher_close]
+style = "fade"
+duration_ms = 120
+```
 
 Window opening, closing, and the scratchpad also accept `zoom`, `pop`, and `scale`. Zoom fades in while growing from 78% of the final size. Pop grows from 69% and overshoots before settling with the default easing. Scale starts at half size and uses the window's configured opacity while growing. All three shrink and fade out when closing. They scale around the center and work with the standard renderer. [Watch the recordings](opossumwm-2d-animations.gif)
 
@@ -178,17 +189,17 @@ Match an XDG app ID or an XWayland window class with `app_id`. Match a title wit
 
 ```toml
 [outputs."DP-1"]
-width = 1920
-height = 1080
-refresh_mhz = 60000
+mode = "1920x1080@60"
 scale = 1.0
 x = 0
 y = 0
 
 [outputs."HDMI-A-1"]
+mode = "preferred"
+rotation = 90
 scale = 1.0
 x = 1920
 y = 0
 ```
 
-Use output names from the startup log or `wayland-info`. Position and scale apply on reload. With no position set, opossumWM places the output automatically. Provide both `width` and `height` to select an advertised mode on a physical output. `refresh_mhz` is optional. With no refresh specified, the compositor chooses the fastest available mode at that size. Physical mode changes apply on reload if the backend accepts them. An unavailable mode uses the preferred mode at startup and preserves the current mode during reload. Removing the configured scale returns it to 1. For nested outputs, configure the initial window size at startup and let the parent compositor handle later resizes and refresh timing.
+Use connector names from the startup log or `wayland-info`. Position, scale and rotation apply on reload with Super+Shift+R. Set `rotation` to 0, 90, 180 or 270 degrees. Coordinates are logical pixels after scaling and rotation. Use `mode = "preferred"`, a size such as `"2560x1440"`, or a size and refresh rate such as `"2560x1440@144"`. Whole-Hz requests match the closest advertised rate within half a hertz. A fractional rate such as `"1920x1080@59.94"` matches that rate in millihertz. With no position set, opossumWM places the output automatically. The existing `width`, `height`, and optional `refresh_mhz` fields also work. With no refresh specified, the compositor chooses the fastest available mode at that size. Physical mode changes apply on reload if the backend accepts them. An unavailable mode uses the preferred mode at startup and preserves the current mode during reload. Removing the configured scale returns it to 1. For nested outputs, configure the initial window size at startup and let the parent compositor handle later resizes and refresh timing.

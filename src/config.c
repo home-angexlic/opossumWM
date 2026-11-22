@@ -376,7 +376,7 @@ static bool read_animation_event(toml_datum_t value, const char *name,
 }
 
 static bool read_animations(toml_datum_t table, struct effect_options *effects) {
-	static const char *const names[ANIM_EVENT_COUNT] = {
+	static const char *const names[ANIM_LAUNCHER_OPEN] = {
 		[ANIM_OPEN] = "window_open", [ANIM_CLOSE] = "window_close", [ANIM_MOVE] = "window_move",
 		[ANIM_RESIZE] = "window_resize", [ANIM_WORKSPACE] = "workspace", [ANIM_FULLSCREEN] = "fullscreen",
 		[ANIM_MAXIMIZE] = "maximize", [ANIM_FLOAT] = "floating", [ANIM_FOCUS] = "focus",
@@ -386,12 +386,13 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 	double speed = 1;
 	struct animation_settings base = effects->animations[ANIM_OPEN];
 	if (!check_table(table, "animations", "enabled duration_ms speed easing stiffness damping "
-			"window_open window_close window_move window_resize workspace fullscreen maximize floating focus scratchpad") ||
+			"window_open window_close window_move window_resize workspace fullscreen maximize floating focus scratchpad "
+			"launcher_open launcher_close") ||
 			!read_animation_options(table, &base, &enabled, &duration_set, &speed)) {
 		return false;
 	}
 	bool easing_set = toml_get(table, "easing").type != TOML_UNKNOWN;
-	for (size_t i = 0; i < ANIM_EVENT_COUNT; ++i) {
+	for (size_t i = 0; i < ANIM_LAUNCHER_OPEN; ++i) {
 		struct animation_settings *event = &effects->animations[i];
 		if (duration_set) {
 			event->duration_ms = i == ANIM_FOCUS ? base.duration_ms / 2 : base.duration_ms;
@@ -406,6 +407,23 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 				can_slide && i != ANIM_WORKSPACE, enabled, speed)) {
 			return false;
 		}
+	}
+	toml_datum_t open = toml_get(table, "launcher_open"), close = toml_get(table, "launcher_close");
+	effects->launcher_open_custom = open.type != TOML_UNKNOWN;
+	effects->launcher_close_custom = close.type != TOML_UNKNOWN;
+	if (effects->launcher_open_custom) {
+		struct animation_settings *event = &effects->animations[ANIM_LAUNCHER_OPEN];
+		*event = base;
+		event->style = STYLE_FADE;
+		if (!read_animation_event(open, "launcher_open", event, true, false, enabled, speed)) {
+			return false;
+		}
+	}
+	if (effects->launcher_close_custom) {
+		struct animation_settings *event = &effects->animations[ANIM_LAUNCHER_CLOSE];
+		*event = base;
+		event->style = STYLE_FADE;
+		return read_animation_event(close, "launcher_close", event, true, true, enabled, speed);
 	}
 	return true;
 }
@@ -687,6 +705,35 @@ struct placement config_placement(const struct config *config, const char *app_i
 	return place;
 }
 
+static bool read_output_mode(toml_datum_t value, struct output_rule *rule) {
+	toml_datum_t mode = toml_get(value, "mode");
+	if (mode.type == TOML_UNKNOWN) {
+		return true;
+	}
+	if (!is_string(mode) || rule->width || rule->height || rule->refresh_mhz) {
+		return invalid(mode, "mode", "use a mode string or width, height and refresh_mhz");
+	}
+	if (strcmp(mode.u.s, "preferred") == 0) {
+		return true;
+	}
+	int end = 0;
+	if (sscanf(mode.u.s, "%5dx%5d%n", &rule->width, &rule->height, &end) != 2 || end == 0 ||
+			rule->width < 1 || rule->width > 16384 || rule->height < 1 || rule->height > 16384) {
+		return invalid(mode, "mode", "expected preferred or WIDTHxHEIGHT[@HZ]");
+	}
+	const char *tail = mode.u.s + end;
+	if (*tail != '\0') {
+		char *last = NULL;
+		double hz = *tail == '@' ? strtod(tail + 1, &last) : 0;
+		if (hz < 0.001 || hz > 1000 || !isfinite(hz) || last == NULL || *last != '\0') {
+			return invalid(mode, "mode", "expected WIDTHxHEIGHT[@HZ]");
+		}
+		rule->refresh_mhz = lround(hz * 1000);
+		rule->refresh_rounded = strchr(tail, '.') == NULL;
+	}
+	return true;
+}
+
 static bool read_outputs(toml_datum_t table, struct config *config) {
 	if (table.type != TOML_TABLE || table.u.tab.size > MAX_OUTPUT_RULES) {
 		return invalid(table, "outputs", "expected a table of up to 32 output names");
@@ -695,13 +742,16 @@ static bool read_outputs(toml_datum_t table, struct config *config) {
 		const char *name = table.u.tab.key[i];
 		toml_datum_t value = table.u.tab.value[i];
 		struct output_rule *rule = &config->outputs[config->output_count++];
-		if (!check_table(value, name, "width height refresh_mhz scale x y") ||
+		int rotation = 0;
+		if (!check_table(value, name, "mode width height refresh_mhz scale x y rotation") ||
 				!read_int(value, "width", &rule->width, 1, 16384) ||
 				!read_int(value, "height", &rule->height, 1, 16384) ||
 				!read_int(value, "refresh_mhz", &rule->refresh_mhz, 1, 1000000) ||
 				!read_float(value, "scale", &rule->scale, 0.5, 4) ||
 				!read_int(value, "x", &rule->x, -32768, 32767) ||
-				!read_int(value, "y", &rule->y, -32768, 32767)) {
+				!read_int(value, "y", &rule->y, -32768, 32767) ||
+				!read_int(value, "rotation", &rotation, 0, 270) ||
+				!read_output_mode(value, rule)) {
 			return false;
 		}
 		if ((rule->width == 0) != (rule->height == 0) || (rule->refresh_mhz != 0 && rule->width == 0)) {
@@ -712,6 +762,10 @@ static bool read_outputs(toml_datum_t table, struct config *config) {
 		if (x_set != y_set) {
 			return invalid(value, name, "x and y must be given together");
 		}
+		if (rotation % 90 != 0) {
+			return invalid(value, "rotation", "expected 0, 90, 180 or 270 degrees");
+		}
+		rule->transform = rotation / 90;
 		rule->positioned = x_set;
 		rule->name = strdup(name);
 		if (rule->name == NULL) {
