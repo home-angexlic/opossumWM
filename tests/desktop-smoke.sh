@@ -77,7 +77,7 @@ done
 test -S "$XDG_RUNTIME_DIR/opossum-qahost"
 flags=(--nested --verbose --no-animations)
 if [[ ${OPOSSUM_TEST_XWAYLAND:-0} == 1 ]]; then flags+=(--xwayland); fi
-if [[ ${OPOSSUM_TEST_PORTAL:-0} == 1 ]]; then
+if [[ ${OPOSSUM_TEST_PORTAL:-0} == 1 || ${OPOSSUM_TEST_XWAYLAND:-0} == 1 ]]; then
 	cat >"$log/capture.toml" <<'TOML'
 [[rules]]
 app_id = "proof.capture"
@@ -91,6 +91,13 @@ width = 480
 height = 330
 x = 250
 y = 140
+
+[[rules]]
+app_id = "OpossumSmoke"
+width = 16000
+height = 16000
+x = 0
+y = 0
 TOML
 	flags+=(--config "$log/capture.toml")
 fi
@@ -275,12 +282,13 @@ if [[ ${OPOSSUM_TEST_XWAYLAND:-0} == 1 ]]; then
 	xterm_pid=$!
 	pids+=("$xterm_pid")
 	wait_log "$log/wm.log" 'Mapped OpossumSmoke'
+	wait_log "$log/wm.log" 'Window layout: XWayland OpossumSmoke, mode floating, 1084x724 at 8,8'
 	xdotool type --clearmodifiers 'XWayland keyboard delivery'
 	xdotool key Return
 	wait_log "$log/x11-typed" '^XWayland keyboard delivery$'
 	xdotool key super+q
 	wait "$xterm_pid"
-	echo 'PASS: optional XWayland runs XTerm, delivers keyboard input, and closes the window'
+	echo 'PASS: XWayland clamps an oversized floating XTerm to the outer gaps and delivers keyboard input'
 fi
 
 swayidle -w timeout 1 'touch "$OPOSSUM_DESKTOP_QA/idle"' \

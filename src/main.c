@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <xf86drm.h>
 #include <wlr/backend.h>
 #include <wlr/backend/wayland.h>
 #include <wlr/config.h>
@@ -165,6 +166,17 @@ static bool setup(struct server *server, struct wl_event_loop *loop) {
 		wlr_log(WLR_ERROR, "Could not initialize the Wayland core protocols");
 		return false;
 	}
+	if (!server->nested && getenv("WLR_SCENE_DISABLE_DIRECT_SCANOUT") == NULL) {
+		int fd = wlr_backend_get_drm_fd(server->backend);
+		drmVersionPtr driver = fd >= 0 ? drmGetVersion(fd) : NULL;
+		if (driver != NULL) {
+			if (strcmp(driver->name, "nvidia-drm") == 0 &&
+					setenv("WLR_SCENE_DISABLE_DIRECT_SCANOUT", "1", 0) == 0) {
+				wlr_log(WLR_INFO, "Using composited output frames on NVIDIA");
+			}
+			drmFreeVersion(driver);
+		}
+	}
 	if (!output_init(server) || !input_init(server) || !view_init(server)) {
 		return false;
 	}
@@ -175,6 +187,10 @@ static bool setup(struct server *server, struct wl_event_loop *loop) {
 		server->explicit_sync = wlr_linux_drm_syncobj_manager_v1_create(server->display, 1, drm_fd) != NULL;
 		wlr_log(server->explicit_sync ? WLR_INFO : WLR_ERROR, "%s explicit DRM synchronization",
 			server->explicit_sync ? "Enabled" : "Could not enable");
+	} else if (!server->nested) {
+		wlr_log(WLR_INFO, "Explicit DRM sync unavailable: GLES2=%d render_fd=%d renderer_timeline=%d backend_timeline=%d",
+			wlr_renderer_is_gles2(server->renderer), drm_fd >= 0,
+			server->renderer->features.timeline, server->backend->features.timeline);
 	}
 #endif
 	server->idle_notifier = wlr_idle_notifier_v1_create(server->display);

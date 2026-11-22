@@ -637,7 +637,7 @@ static void reflow_output(struct output *output, enum animation_event event, int
 			present(view, maximized, event);
 		} else if (view->floating) {
 			if (server->drag_view != view) {
-				keep_on_output(&view->float_box, area);
+				keep_on_output(&view->float_box, maximized);
 			}
 			present(view, view->float_box, event);
 		} else {
@@ -907,6 +907,7 @@ static void center_floating(struct view *view) {
 	}
 	struct wlr_box area;
 	output_usable_box(view->server, view->output, &area);
+	area = layout_inset(area, view->server->config.gaps_outer);
 	view->float_box.x = area.x + (area.width - view->float_box.width) / 2;
 	view->float_box.y = area.y + (area.height - view->float_box.height) / 2;
 	keep_on_output(&view->float_box, area);
@@ -1253,7 +1254,7 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 		if ((place.fields & RULE_Y) != 0) {
 			view->float_box.y = area.y + place.y;
 		}
-		keep_on_output(&view->float_box, area);
+		keep_on_output(&view->float_box, layout_inset(area, server->config.gaps_outer));
 	}
 	wl_list_insert(server->views.prev, &view->link);
 	set_mode(view, mode);
@@ -1262,6 +1263,10 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 	view->capture = capture_window_open(server, view->surface,
 		view->toplevel != NULL ? view->toplevel->base : NULL, view_title(view), app_id);
 	wlr_log(WLR_DEBUG, "Mapped %s", app_id != NULL ? app_id : "a window");
+	wlr_log(WLR_DEBUG, "Window layout: %s %s, mode %s, %dx%d at %d,%d",
+		view->toplevel == NULL ? "XWayland" : "Wayland", app_id != NULL ? app_id : "",
+		mode == VIEW_FULLSCREEN ? "fullscreen" : mode == VIEW_MAXIMIZED ? "maximized" :
+		view->floating ? "floating" : "tiled", view->box.width, view->box.height, view->box.x, view->box.y);
 }
 
 static void handle_map(struct wl_listener *listener, void *data) {
