@@ -1,16 +1,51 @@
 {
   "layer": "top",
   "position": "top",
-  "height": 36,
-  "modules-left": ["ext/workspaces"],
-  "modules-right": ["clock"],
+  "height": 38,
+  "modules-left": ["custom/launcher", "ext/workspaces"],
+  "modules-center": ["clock"],
+  "modules-right": ["network", "pulseaudio", "battery", "tray"],
+  "custom/launcher": {
+    "format": "",
+    "tooltip-format": "Applications (Super+D)",
+    "on-click": "opossumwm --launcher"
+  },
   "ext/workspaces": {
     "format": "{name}",
     "on-click": "activate",
-    "sort-by-number": true
+    "sort-by-id": true
   },
   "clock": {
-    "format": "{:%H:%M}",
+    "interval": 60,
+    "format": "{:%a %d %b  ·  %H:%M}",
     "tooltip-format": "{:%A, %d %B %Y}"
+  },
+  "network": {
+    "interval": 15,
+    "format-wifi": "",
+    "format-ethernet": "",
+    "format-linked": "",
+    "format-disconnected": "",
+    "tooltip-format-wifi": "{essid} ({signalStrength}%)",
+    "tooltip-format-ethernet": "{ifname} ({ipaddr})",
+    "tooltip-format-disconnected": "Network disconnected"
+  },
+  "pulseaudio": {
+    "format": "{icon}  {volume}%",
+    "format-muted": "",
+    "format-icons": { "default": ["", ""] },
+    "tooltip-format": "{desc}",
+    "scroll-step": 5
+  },
+  "battery": {
+    "interval": 30,
+    "states": { "warning": 20, "critical": 10 },
+    "format": "{icon}  {capacity}%",
+    "format-charging": "  {capacity}%",
+    "format-icons": ["", "", "", "", ""]
+  },
+  "tray": {
+    "icon-size": 16,
+    "spacing": 8
   }
 }

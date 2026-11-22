@@ -436,6 +436,7 @@ static bool parse_action(struct binding *binding, const char *name) {
 		{"toggle-floating", BIND_FLOAT}, {"fullscreen", BIND_FULLSCREEN}, {"maximize", BIND_MAXIMIZE},
 		{"scratchpad", BIND_SCRATCHPAD}, {"store-scratchpad", BIND_STORE_SCRATCHPAD},
 		{"quit", BIND_QUIT}, {"reload", BIND_RELOAD}, {"drag", BIND_DRAG}, {"drag-resize", BIND_DRAG_RESIZE},
+		{"keyboard-next", BIND_KEYBOARD_NEXT},
 	};
 	for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); ++i) {
 		if (strcmp(name, actions[i].name) == 0) {
@@ -529,6 +530,7 @@ static void default_bindings(struct config *config) {
 		{XKB_KEY_Return, 0, BIND_TERMINAL}, {XKB_KEY_d, 0, BIND_LAUNCHER},
 		{XKB_KEY_Tab, 0, BIND_FOCUS_NEXT}, {XKB_KEY_q, 0, BIND_CLOSE},
 		{XKB_KEY_space, 0, BIND_LAYOUT}, {XKB_KEY_v, 0, BIND_FLOAT},
+		{XKB_KEY_space, WLR_MODIFIER_SHIFT, BIND_KEYBOARD_NEXT},
 		{XKB_KEY_f, 0, BIND_FULLSCREEN}, {XKB_KEY_m, 0, BIND_MAXIMIZE},
 		{XKB_KEY_s, 0, BIND_SCRATCHPAD}, {XKB_KEY_s, WLR_MODIFIER_SHIFT, BIND_STORE_SCRATCHPAD},
 		{XKB_KEY_Escape, WLR_MODIFIER_SHIFT, BIND_QUIT}, {XKB_KEY_r, WLR_MODIFIER_SHIFT, BIND_RELOAD},
@@ -686,14 +688,19 @@ static char *path_join(const char *base, size_t length, const char *name) {
 	return path;
 }
 
-char *config_default_path(void) {
+char *config_user_path(const char *name) {
 	const char *xdg = getenv("XDG_CONFIG_HOME");
 	if (xdg != NULL && xdg[0] == '/') {
-		return path_join(xdg, strlen(xdg), "opossumwm/config.toml");
+		return path_join(xdg, strlen(xdg), name);
 	}
 	const char *home = getenv("HOME");
-	return home != NULL && home[0] == '/' ?
-		path_join(home, strlen(home), ".config/opossumwm/config.toml") : NULL;
+	if (home == NULL || home[0] != '/') {
+		return NULL;
+	}
+	char *base = path_join(home, strlen(home), ".config");
+	char *path = base != NULL ? path_join(base, strlen(base), name) : NULL;
+	free(base);
+	return path;
 }
 
 void config_write_example(const char *path) {
@@ -859,8 +866,56 @@ static bool read_includes(const char *path, toml_datum_t array, toml_result_t *c
 	return true;
 }
 
+static bool read_keyboard(toml_datum_t table, struct keyboard_options *keyboard) {
+	if (!check_table(table, "keyboard", "layout variant options repeat_rate repeat_delay") ||
+			!read_int(table, "repeat_rate", &keyboard->repeat_rate, 0, 100) ||
+			!read_int(table, "repeat_delay", &keyboard->repeat_delay, 0, 5000)) {
+		return false;
+	}
+	toml_datum_t layout = toml_get(table, "layout"), variant = toml_get(table, "variant");
+	toml_datum_t options = toml_get(table, "options");
+	return (layout.type == TOML_UNKNOWN || read_string(layout, "layout", &keyboard->layout)) &&
+		(variant.type == TOML_UNKNOWN || read_string(variant, "variant", &keyboard->variant)) &&
+		(options.type == TOML_UNKNOWN || read_string(options, "options", &keyboard->options));
+}
+
+static bool read_touchpad(toml_datum_t table, struct touchpad_options *touchpad) {
+	if (!check_table(table, "touchpad", "tap_to_click natural_scroll")) {
+		return false;
+	}
+	bool tap = false, scroll = false;
+	if (!read_bool(table, "tap_to_click", &tap) || !read_bool(table, "natural_scroll", &scroll)) {
+		return false;
+	}
+	if (toml_get(table, "tap_to_click").type != TOML_UNKNOWN) {
+		touchpad->tap_to_click = tap;
+	}
+	if (toml_get(table, "natural_scroll").type != TOML_UNKNOWN) {
+		touchpad->natural_scroll = scroll;
+	}
+	return true;
+}
+
+static bool compile_keymap(struct keyboard_options *keyboard) {
+	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	if (context != NULL) {
+		struct xkb_rule_names names = {
+			.layout = keyboard->layout,
+			.variant = keyboard->variant,
+			.options = keyboard->options,
+		};
+		keyboard->keymap = xkb_keymap_new_from_names(context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
+		xkb_context_unref(context);
+	}
+	if (keyboard->keymap == NULL) {
+		fputs("Could not compile the XKB keymap. Check [keyboard] layout, variant, and options.\n", stderr);
+		return false;
+	}
+	return true;
+}
+
 static bool read_config(toml_datum_t root, struct config *config) {
-	if (!check_table(root, "root", "include general workspaces theme decoration blur animations keys mouse rules outputs")) {
+	if (!check_table(root, "root", "include general workspaces theme decoration blur animations keys mouse keyboard touchpad rules outputs")) {
 		return false;
 	}
 	/* A preset supplies defaults. Explicit decoration and effect settings win. */
@@ -868,6 +923,7 @@ static bool read_config(toml_datum_t root, struct config *config) {
 	toml_datum_t theme = toml_get(root, "theme"), decoration = toml_get(root, "decoration");
 	toml_datum_t blur = toml_get(root, "blur"), animation = toml_get(root, "animations");
 	toml_datum_t keys = toml_get(root, "keys"), mouse = toml_get(root, "mouse");
+	toml_datum_t keyboard = toml_get(root, "keyboard"), touchpad = toml_get(root, "touchpad");
 	toml_datum_t rules = toml_get(root, "rules"), outputs = toml_get(root, "outputs");
 	return (general.type == TOML_UNKNOWN || read_general(general, config)) &&
 		(workspaces.type == TOML_UNKNOWN || read_workspaces(workspaces, config)) &&
@@ -877,15 +933,21 @@ static bool read_config(toml_datum_t root, struct config *config) {
 		(animation.type == TOML_UNKNOWN || read_animations(animation, &config->effects)) &&
 		(keys.type == TOML_UNKNOWN || read_bindings(keys, config, false)) &&
 		(mouse.type == TOML_UNKNOWN || read_bindings(mouse, config, true)) &&
+		(keyboard.type == TOML_UNKNOWN || read_keyboard(keyboard, &config->keyboard)) &&
+		(touchpad.type == TOML_UNKNOWN || read_touchpad(touchpad, &config->touchpad)) &&
 		(rules.type == TOML_UNKNOWN || read_rules(rules, config)) &&
 		(outputs.type == TOML_UNKNOWN || read_outputs(outputs, config));
 }
 
 bool config_load(struct config *config, const char *path, bool allow_missing) {
-	*config = (struct config){.gaps_inner = 8, .gaps_outer = 8, .effects = effects_default_options()};
+	*config = (struct config){
+		.gaps_inner = 8, .gaps_outer = 8, .effects = effects_default_options(),
+		.keyboard = {.repeat_rate = 25, .repeat_delay = 600},
+		.touchpad = {.tap_to_click = -1, .natural_scroll = -1},
+	};
 	default_bindings(config);
 	if (path == NULL) {
-		return true;
+		return compile_keymap(&config->keyboard);
 	}
 	toml_option_t parser = toml_default_option();
 	parser.check_utf8 = true;
@@ -904,6 +966,7 @@ bool config_load(struct config *config, const char *path, bool allow_missing) {
 		}
 	}
 	toml_free(main_file);
+	ok = ok && compile_keymap(&config->keyboard);
 	if (!ok) {
 		config_finish(config);
 	}
@@ -941,6 +1004,10 @@ void config_apply_overrides(struct config *config, const struct effect_overrides
 }
 
 void config_finish(struct config *config) {
+	xkb_keymap_unref(config->keyboard.keymap);
+	free(config->keyboard.layout);
+	free(config->keyboard.variant);
+	free(config->keyboard.options);
 	for (size_t i = 0; i < config->binding_count; ++i) {
 		free(config->bindings[i].command);
 	}

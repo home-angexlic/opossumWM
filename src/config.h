@@ -13,7 +13,7 @@ enum binding_action {
 	BIND_CLOSE, BIND_LAYOUT, BIND_FLOAT, BIND_FULLSCREEN, BIND_MAXIMIZE,
 	BIND_SCRATCHPAD, BIND_STORE_SCRATCHPAD, BIND_QUIT, BIND_RELOAD,
 	BIND_WORKSPACE, BIND_SEND, BIND_FOCUS, BIND_MOVE, BIND_RESIZE,
-	BIND_DRAG, BIND_DRAG_RESIZE,
+	BIND_DRAG, BIND_DRAG_RESIZE, BIND_KEYBOARD_NEXT,
 };
 
 struct binding {
@@ -54,8 +54,21 @@ struct output_rule {
 	float scale;
 };
 
+struct keyboard_options {
+	char *layout, *variant, *options;
+	int repeat_rate, repeat_delay;
+	struct xkb_keymap *keymap;
+};
+
+struct touchpad_options {
+	/* Unspecified settings use the device driver's defaults. */
+	int tap_to_click, natural_scroll;
+};
+
 struct config {
 	struct effect_options effects;
+	struct keyboard_options keyboard;
+	struct touchpad_options touchpad;
 	enum layout_kind layouts[WORKSPACE_COUNT];
 	int gaps_inner, gaps_outer;
 	bool focus_follows_mouse;
@@ -89,7 +102,7 @@ struct effect_overrides {
 	int blur_radius, blur_passes;
 };
 
-char *config_default_path(void);
+char *config_user_path(const char *name);
 void config_write_example(const char *path);
 bool config_load(struct config *config, const char *path, bool allow_missing);
 void config_apply_overrides(struct config *config, const struct effect_overrides *overrides);

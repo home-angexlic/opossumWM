@@ -127,9 +127,24 @@ scratchpad = "scale"
 "Super+left" = "none"
 ```
 
-Use `Super`, `Shift`, `Ctrl`, and `Alt` with XKB key names such as `Return`, `space`, or `Left`. Mouse buttons are `left`, `right`, `middle`, `back`, and `forward`. Unspecified shortcuts retain their defaults. `none` removes an inherited shortcut. `exec:COMMAND` runs through `/bin/sh` on the compositor's Wayland display. The `launcher` action starts Fuzzel. If Fuzzel cannot start, it tries `wofi --normal-window --show drun`.
+Use `Super`, `Shift`, `Ctrl`, and `Alt` with XKB key names such as `Return`, `space`, or `Left`. Mouse buttons are `left`, `right`, `middle`, `back`, and `forward`. Unspecified shortcuts retain their defaults. `none` removes an inherited shortcut. `exec:COMMAND` runs through `/bin/sh` on the compositor's Wayland display. The `launcher` action starts Fuzzel, with a centered Wofi fallback. To use Rofi, set `"Super+D" = "exec:rofi -show drun -location 0"`.
 
-Other actions are `terminal`, `focus-next`, `close`, `cycle-layout`, `toggle-floating`, `fullscreen`, `maximize`, `scratchpad`, `store-scratchpad`, `quit`, and `reload`. Use `workspace:1` through `workspace:9` to switch, or `send:1` through `send:9` to move the focused window. Use `focus:left`, `move:left`, or `resize:left` with any of the four directions. `drag` and `drag-resize` are mouse actions for floating windows.
+Other actions are `terminal`, `focus-next`, `close`, `cycle-layout`, `toggle-floating`, `fullscreen`, `maximize`, `scratchpad`, `store-scratchpad`, `keyboard-next`, `quit`, and `reload`. Use `workspace:1` through `workspace:9` to switch, or `send:1` through `send:9` to move the focused window. Use `focus:left`, `move:left`, or `resize:left` with any of the four directions. `drag` and `drag-resize` are mouse actions for floating windows.
+
+Use XKB layout names separated by commas and press **Super+Shift+Space** to cycle. Keys without a shortcut in the current layout can still use the first layout's shortcuts. The optional `variant` and `options` strings use XKB names. `repeat_rate` is repeats per second from 0 to 100, where 0 disables repeat. `repeat_delay` is the delay in milliseconds from 0 to 5000.
+
+```toml
+[keyboard]
+layout = "us,pl"
+repeat_rate = 25
+repeat_delay = 600
+
+[touchpad]
+tap_to_click = true
+natural_scroll = true
+```
+
+Keyboard and supported libinput touchpad settings apply on reload. Leave touchpad settings unset to use the device defaults. In a nested session, the parent desktop controls the physical touchpad.
 
 ## Application rules
 
@@ -164,4 +179,4 @@ x = 1920
 y = 0
 ```
 
-Use output names from the startup log or `wayland-info`. `x` and `y` are logical coordinates and reload live. With no position set, opossumWM places the output automatically. Provide both `width` and `height` to select an advertised mode on a physical output. `refresh_mhz` is optional. With no preferred refresh specified, the compositor chooses the fastest available mode at that size. If a configured mode is unavailable, it uses the output's preferred mode. Mode and scale apply when opening an output, including on session startup and hotplug. For nested outputs, the parent compositor can resize the surface and controls refresh timing.
+Use output names from the startup log or `wayland-info`. Position and scale apply on reload. With no position set, opossumWM places the output automatically. Provide both `width` and `height` to select an advertised mode on a physical output. `refresh_mhz` is optional. With no refresh specified, the compositor chooses the fastest available mode at that size. Physical mode changes apply on reload if the backend accepts them. An unavailable mode uses the preferred mode at startup and preserves the current mode during reload. Removing the configured scale returns it to 1. For nested outputs, configure the initial window size at startup and let the parent compositor handle later resizes and refresh timing.

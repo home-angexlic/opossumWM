@@ -68,6 +68,7 @@ struct server {
 	struct view *focused_view;
 	struct layer_surface *focused_layer;
 	struct input_keyboard *active_keyboard;
+	xkb_layout_index_t keyboard_group;
 	struct workspace workspaces[WORKSPACE_COUNT];
 	unsigned int workspace;
 	struct wlr_ext_workspace_group_handle_v1 *workspace_group;
@@ -128,6 +129,7 @@ bool output_lock_presented(struct server *server);
 void output_update_config(struct server *server, const struct config *previous);
 void output_finish(struct server *server);
 bool input_init(struct server *server);
+void input_update_config(struct server *server, const struct config *previous);
 void input_finish(struct server *server);
 void input_focus_surface(struct server *server, struct wlr_surface *surface);
 void input_refresh_pointer(struct server *server);

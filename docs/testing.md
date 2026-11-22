@@ -70,4 +70,11 @@ dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
 
 Set `OPOSSUM_TEST_XWAYLAND=1` to test an installed XWayland server with XTerm. Set `OPOSSUM_TEST_PORTAL=1` to start and stop two monitor streams and capture a window through ScreenCast. The window test checks that an overlapping window stays private, verifies capture on another workspace, and checks that closing the window or locking the session ends sharing. The test uses a native PipeWire consumer and requires `python-gobject`, `libpipewire`, a C compiler, `pkgconf`, PipeWire, WirePlumber, and [xdg-desktop-portal-wlr 0.9.0 or later](desktop.md#screen-sharing-and-portals). Set `OPOSSUM_TEST_PORTAL_BACKEND` to the absolute path of a locally built backend to test it inside the isolated D-Bus session.
 
+Use the installed compositor for the default desktop test. It checks startup with a fresh user config, the missing-font diagnostic, a centered launcher from the Waybar button and through the Wofi fallback, keyboard layout and repeat, and live fractional scaling. Install Wofi to exercise its fallback.
+
+```sh
+dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  bash tests/session-smoke.sh /usr/bin/opossumwm
+```
+
 The desktop and original nested tests passed on Arch Linux with Pixman, including runs with AddressSanitizer and UndefinedBehaviorSanitizer. A disposable test account was also used to verify Swaylock's PAM unlock and return of application focus. The physical session and display-manager login still need hardware checks.

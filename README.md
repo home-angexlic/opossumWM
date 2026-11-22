@@ -1,19 +1,19 @@
 # opossumWM
 
-opossumWM is an MIT-licensed Wayland compositor for Linux. The Arch package supports sharing monitors and individual windows through xdg-desktop-portal-wlr 0.9.0. An optional SceneFX build adds GPU rounded corners and background blur.
+opossumWM is an MIT-licensed tiling Wayland desktop for Linux. The Arch package starts with Foot, a Waybar panel, a centered app launcher, and notifications. Monitor and window sharing use xdg-desktop-portal-wlr 0.9.0 or later. An optional SceneFX build adds GPU rounded corners and background blur.
 
 ## Requirements
 
-- Arch Linux on x86_64. Start from an existing Wayland desktop for the first run.
+- Arch Linux on x86_64. Start from a login manager, a local Linux text console, or an existing Wayland desktop.
 - The Arch package uses wlroots 0.20.2 or a later 0.20.x release, Wayland, and libxkbcommon. `makepkg` installs missing dependencies through Pacman.
-- Foot is the default terminal. You can substitute another native Wayland terminal. opossumWM itself can start without `xdg-desktop-portal`.
+- The package installs Foot and a monospace font. Install the portal separately for screen sharing and desktop dialogs.
 
 ## Install from GitHub
 
-1. Install Git, the Arch build tools, and Foot.
+1. Install Git and the Arch build tools.
 
    ```sh
-   sudo pacman -Syu --needed git base-devel foot
+   sudo pacman -Syu --needed git base-devel
    ```
 
 2. Clone this repository. If you downloaded the source archive instead, extract it and open the resulting `opossumWM` folder.
@@ -31,20 +31,20 @@ opossumWM is an MIT-licensed Wayland compositor for Linux. The Arch package supp
    opossumwm --version
    ```
 
-4. Open a terminal in your current Wayland desktop and start opossumWM in a window.
+4. Select **opossumWM** at your login screen. From a local Linux text console, sign in as your regular user and run:
 
    ```sh
-   opossumwm --nested --startup foot
+   opossumwm
    ```
 
-Press **Super+Shift+Escape** to quit. If the parent desktop captures the shortcut, press **Ctrl+C** in the terminal you launched from.
+Press **Super+Shift+Escape** to exit. Run `opossumwm --doctor` to check the config, fonts, launcher, and screen-sharing tools. If you already cloned the release branch, run `git pull --ff-only` from that checkout, then rebuild with `makepkg -si` in `packaging/arch`.
 
 ## Build the editable source with Meson
 
-The Arch recipe packages the bundled 0.6.0 source archive. Run these commands from the repository root to build local code changes.
+The Arch recipe packages the bundled 0.7.0 source archive. Run these commands from the repository root to build local code changes.
 
 ```sh
-sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libdrm pixman foot
+sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libinput libdrm pixman foot ttf-dejavu
 meson setup build --buildtype=release
 meson compile -C build
 ./build/opossumwm --version
@@ -75,6 +75,7 @@ WLR_RENDERER=pixman ./build/opossumwm --nested --startup foot
 | Super+1–9 | Switch workspace |
 | Super+Shift+1–9 | Send the focused window to another workspace |
 | Super+Space | Cycle this workspace through dwindle, master-stack, and monocle |
+| Super+Shift+Space | Cycle the configured keyboard layouts |
 | Super+V | Toggle tiling and floating |
 | Super+F or Super+M | Toggle fullscreen or maximize |
 | Super+Shift+arrow | Move a floating window or swap two tiled windows |
@@ -92,16 +93,15 @@ The parent compositor can intercept your shortcuts. Close the **opossumWM** host
 
 See [testing and TTY launch](docs/testing.md) and [architecture](docs/architecture.md) for details.
 
-## Try the desktop tools
+## Try the packaged desktop in a window
 
-Install Waybar, Fuzzel, Mako, and swaybg for a bar, launcher, notifications, and wallpaper. With the Arch package installed, start them together inside a nested session.
+From an existing Wayland desktop, start a separate opossumWM desktop in a window.
 
 ```sh
-sudo pacman -S --needed waybar fuzzel mako swaybg
-opossumwm --nested --startup /usr/share/opossumwm/desktop/autostart
+opossumwm --nested --desktop
 ```
 
-Use the workspace buttons in Waybar and press **Super+D** for the launcher. [Desktop setup, screenshots, locking, XWayland, and portals](docs/desktop.md)
+Use the workspace buttons in Waybar and press **Super+D** for the launcher. [Desktop preview](docs/opossumwm-0.7-desktop.png) · [Desktop setup, screenshots, locking, XWayland, and portals](docs/desktop.md)
 
 ## Configure and reload
 

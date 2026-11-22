@@ -247,7 +247,42 @@ static struct wlr_output_layout_output *place_output(struct server *server,
 	return wlr_output_layout_add_auto(server->output_layout, device);
 }
 
+static void reload_mode_and_scale(struct wlr_output *device,
+		const struct output_rule *before, const struct output_rule *after) {
+	bool mode_changed = before->width != after->width || before->height != after->height ||
+		before->refresh_mhz != after->refresh_mhz;
+	if (!device->enabled) {
+		return;
+	}
+
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	if (wlr_output_is_wl(device)) {
+		if (mode_changed) {
+			wlr_log(WLR_INFO, "A nested output's initial size applies when %s is reopened", device->name);
+		}
+	} else {
+		struct wlr_output_mode *mode = after->width == 0 ?
+			wlr_output_preferred_mode(device) : configured_mode(device, after);
+		if (mode == NULL && after->width != 0) {
+			wlr_log(WLR_ERROR, "%s does not advertise the requested mode. Keeping its current mode.", device->name);
+		} else if (mode != NULL && mode != device->current_mode) {
+			wlr_output_state_set_mode(&state, mode);
+		}
+	}
+	float scale = after->scale == 0 ? 1 : after->scale;
+	if (scale != device->scale) {
+		wlr_output_state_set_scale(&state, scale);
+	}
+	if (state.committed != 0 && !wlr_output_commit_state(device, &state)) {
+		wlr_log(WLR_ERROR, "Could not apply the new monitor settings for %s. Keeping its current settings.",
+			device->name);
+	}
+	wlr_output_state_finish(&state);
+}
+
 void output_update_config(struct server *server, const struct config *previous) {
+	static const struct output_rule defaults = {0};
 	struct output *output;
 	wl_list_for_each(output, &server->outputs, link) {
 		const char *name = output->device->name;
@@ -259,13 +294,8 @@ void output_update_config(struct server *server, const struct config *previous) 
 				(before->x != after->x || before->y != after->y))) {
 			place_output(server, output->device, after);
 		}
-		struct output_rule empty = {0};
-		before = before != NULL ? before : &empty;
-		after = after != NULL ? after : &empty;
-		if (before->width != after->width || before->height != after->height ||
-				before->refresh_mhz != after->refresh_mhz || before->scale != after->scale) {
-			wlr_log(WLR_INFO, "New mode and scale settings for %s will apply when it is reopened", name);
-		}
+		reload_mode_and_scale(output->device, before != NULL ? before : &defaults,
+			after != NULL ? after : &defaults);
 		update_background(output);
 	}
 }

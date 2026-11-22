@@ -1,0 +1,31 @@
+window {
+  background-color: #182131;
+  color: #dee7f6;
+  border: 2px solid #6d93d9;
+  border-radius: 11px;
+  font: 11pt "DejaVu Sans";
+}
+
+#outer-box {
+  padding: 12px;
+}
+
+#input {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid #394d71;
+  border-radius: 7px;
+  background-color: #101722;
+  color: #f1f5ff;
+  box-shadow: none;
+}
+
+#entry {
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+
+#entry:selected {
+  background-color: #2a3b59;
+  color: #f1f5ff;
+}

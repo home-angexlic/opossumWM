@@ -1,0 +1,16 @@
+font=DejaVu Sans 10
+background-color=#182131
+text-color=#dee7f6
+border-color=#6d93d9
+border-size=1
+border-radius=8
+padding=11
+outer-margin=10
+width=320
+default-timeout=5000
+anchor=top-right
+layer=overlay
+
+[urgency=critical]
+border-color=#f394a7
+default-timeout=0

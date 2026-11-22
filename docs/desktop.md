@@ -2,16 +2,10 @@
 
 ## Try the desktop in a window
 
-Install the desktop tools you want to use. Foot is the default terminal and Fuzzel is the default application launcher when available.
+The Arch package installs Foot, the default fonts, Waybar, Fuzzel, and Mako. From an existing Wayland session, run the packaged desktop in a window.
 
 ```sh
-sudo pacman -S --needed foot waybar fuzzel mako swaybg grim slurp libnotify
-```
-
-After installing opossumWM with `makepkg -si`, open a terminal in an existing Wayland session and run the packaged example.
-
-```sh
-opossumwm --nested --startup /usr/share/opossumwm/desktop/autostart
+opossumwm --nested --desktop
 ```
 
 For a local Meson build, run this from the repository root.
@@ -27,26 +21,21 @@ For a local Meson build, run this from the repository root.
 
 Inside opossumWM, click a workspace in the bar or press **Super+1–9**. Press **Super+D** to open Fuzzel. In a Foot window, run `notify-send 'opossumWM' 'Hello from Mako'` and `grim ~/opossumwm.png`. Run `grim -g "$(slurp)" ~/opossumwm-region.png` to select an area before capturing it. You can also press **Super+Return** for a second terminal and type `firefox` if Firefox is installed.
 
+Install `libnotify`, `grim`, and `slurp` for the notification and screenshot commands above.
+
 The example Waybar config uses `ext/workspaces`. A fixed group of nine workspaces spans all connected outputs. Each output reserves its own panel space. Tiled and maximized windows respect that space. Fullscreen windows cover the bar while overlay surfaces can still appear above fullscreen.
 
 ## Start a direct session
 
-The package installs an **opossumWM** entry in login managers that read `/usr/share/wayland-sessions`. From an active Arch Linux virtual terminal, you can also run the session wrapper.
+The package installs an **opossumWM** entry in login managers that read `/usr/share/wayland-sessions`. From an active Arch Linux virtual terminal, run `opossumwm` as your regular user. Use `opossumwm-session` to request the same direct desktop session explicitly.
 
 ```sh
 opossumwm-session
 ```
 
-The wrapper exports the compositor's display details for D-Bus activation and runs your executable `opossumwm/autostart` inside `$XDG_CONFIG_HOME`, which defaults to `~/.config`. To use the packaged example if you do not have an autostart file, install it in your config directory.
+Direct desktop startup exports the compositor's display details for D-Bus activation and opens Waybar, Mako, and Foot. XWayland starts on demand when installed. The packaged themes apply when the corresponding app has no user configuration. An executable `~/.config/opossumwm/autostart` replaces the default desktop commands in a direct session. Use the same path under `$XDG_CONFIG_HOME` if you set it.
 
-```sh
-config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/opossumwm"
-mkdir -p "$config_dir"
-cp -n /usr/share/opossumwm/desktop/autostart "$config_dir/autostart"
-chmod +x "$config_dir/autostart"
-```
-
-The sample starts Waybar, Mako, swaybg, and Foot. Edit the script to select your tools and arguments. **Super+Shift+Escape** exits the compositor. Physical DRM output and launching from a display manager still need hardware testing.
+**Super+Shift+Escape** exits the compositor. If a terminal or launcher fails to open, run `opossumwm --doctor` from the console. Use `WLR_RENDERER=pixman opossumwm` if the default renderer fails to initialize.
 
 ## Lock the screen
 
@@ -91,7 +80,7 @@ Vesktop 1.7.0 opened its setup window and reached the Discord sign-in screen on 
 Install PipeWire, the desktop portals, and a chooser for sharing a full monitor or a single window.
 
 ```sh
-sudo pacman -S --needed pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-gtk fuzzel slurp
+sudo pacman -S --needed pipewire wireplumber xdg-desktop-portal xdg-desktop-portal-gtk
 ```
 
 Install **xdg-desktop-portal-wlr 0.9.0 or later**. The 0.8.4 Arch package can disconnect during monitor capture and supports monitor sharing only. If your Arch repositories still offer 0.8.4, build the upstream 0.9.0 release using the recipe in this checkout.
@@ -101,7 +90,7 @@ cd packaging/portal-wlr
 makepkg -si
 ```
 
-Open a fresh opossumWM session from your login manager or with `opossumwm-session`. The packaged `opossumwm-portals.conf` routes ScreenCast and Screenshot to the wlr backend. In your app, open the screen-sharing dialog and choose a monitor or window. Apps control which source types they request.
+Open a fresh opossumWM session from your login manager or with `opossumwm-session`. The package routes ScreenCast and Screenshot to the wlr backend and uses Fuzzel for monitor and window selection. In your app, open the screen-sharing dialog and choose a source. Apps control which source types they request.
 
 If you already have a custom wlr portal chooser set to `none` or to a monitor-only Slurp command, use a menu chooser. Add these values under `[screencast]` in `${XDG_CONFIG_HOME:-~/.config}/xdg-desktop-portal-wlr/opossumwm`. If the wlr portal is already running, restart it from within opossumWM with `systemctl --user restart xdg-desktop-portal-wlr.service xdg-desktop-portal.service`.
 

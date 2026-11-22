@@ -1,9 +1,15 @@
 /* SPDX-License-Identifier: MIT */
 #include <linux/input-event-codes.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 #include <wlr/backend.h>
 #include <wlr/backend/wayland.h>
+#include <wlr/config.h>
+#ifdef WLR_HAS_LIBINPUT_BACKEND
+#include <wlr/backend/libinput.h>
+#endif
+#include <wlr/interfaces/wlr_keyboard.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_data_device.h>
@@ -16,6 +22,7 @@
 #include <wlr/util/edges.h>
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon.h>
+#include "desktop.h"
 #include "server.h"
 
 struct input_keyboard {
@@ -31,6 +38,7 @@ struct input_keyboard {
 struct input_pointer {
 	struct wl_list link;
 	struct server *server;
+	struct wlr_input_device *device;
 	struct wl_listener destroy;
 };
 
@@ -84,13 +92,26 @@ static void activate_keyboard(struct server *server, struct input_keyboard *keyb
 	wlr_seat_set_keyboard(server->seat, keyboard != NULL ? keyboard->device : NULL);
 }
 
-static void spawn_terminal(void) {
-	char *terminal = getenv("OPOSSUMWM_TERMINAL");
-	if (terminal == NULL || *terminal == '\0') {
-		terminal = "foot";
+static void set_keyboard_group(struct wlr_keyboard *keyboard, xkb_layout_index_t group) {
+	struct wlr_keyboard_modifiers mods = keyboard->modifiers;
+	wlr_keyboard_notify_modifiers(keyboard, mods.depressed, mods.latched, mods.locked, group);
+}
+
+static void cycle_keyboard_layout(struct server *server) {
+	if (server->active_keyboard == NULL) {
+		return;
 	}
-	char *const command[] = {terminal, NULL};
-	server_spawn(command);
+	struct wlr_keyboard *active = server->active_keyboard->device;
+	xkb_layout_index_t count = xkb_keymap_num_layouts(active->keymap);
+	if (count < 2) {
+		return;
+	}
+	server->keyboard_group = (active->modifiers.group + 1) % count;
+	struct input_keyboard *keyboard;
+	wl_list_for_each(keyboard, &server->keyboards, link) {
+		set_keyboard_group(keyboard->device, server->keyboard_group);
+	}
+	wlr_log(WLR_INFO, "Keyboard layout: %s", xkb_keymap_layout_get_name(active->keymap, server->keyboard_group));
 }
 
 static uint32_t binding_modifiers(struct wlr_keyboard *device) {
@@ -102,15 +123,9 @@ static bool execute_binding(struct server *server, const struct binding *binding
 	switch (binding->action) {
 	case BIND_NONE: return false;
 	case BIND_EXEC: server_shell(binding->command); break;
-	case BIND_TERMINAL: spawn_terminal(); break;
-	case BIND_LAUNCHER: {
-		char *const command[] = {"fuzzel", NULL};
-		if (!server_spawn(command)) {
-			char *const fallback[] = {"wofi", "--normal-window", "--show", "drun", NULL};
-			server_spawn(fallback);
-		}
-		break;
-	}
+	case BIND_TERMINAL: desktop_terminal(false); break;
+	case BIND_LAUNCHER: desktop_launcher(false); break;
+	case BIND_KEYBOARD_NEXT: cycle_keyboard_layout(server); break;
 	case BIND_FOCUS_NEXT: view_focus_next(server); break;
 	case BIND_CLOSE: view_close_focused(server); break;
 	case BIND_LAYOUT: view_cycle_layout(server); break;
@@ -137,15 +152,20 @@ static bool execute_binding(struct server *server, const struct binding *binding
 	return true;
 }
 
+static const struct binding *base_key_binding(struct input_keyboard *keyboard, uint32_t code,
+		xkb_layout_index_t layout, uint32_t modifiers) {
+	const xkb_keysym_t *symbols;
+	int count = xkb_keymap_key_get_syms_by_level(keyboard->device->keymap, code + 8, layout, 0, &symbols);
+	return count == 1 ? config_binding(&keyboard->server->config,
+		false, modifiers, xkb_keysym_to_lower(symbols[0])) : NULL;
+}
+
 static bool run_binding(struct input_keyboard *keyboard, uint32_t code) {
 	struct wlr_keyboard *device = keyboard->device;
 	struct server *server = keyboard->server;
 	uint32_t modifiers = binding_modifiers(device);
 	xkb_layout_index_t layout = xkb_state_key_get_layout(device->xkb_state, code + 8);
-	const xkb_keysym_t *base_symbols;
-	int count = xkb_keymap_key_get_syms_by_level(device->keymap, code + 8, layout, 0, &base_symbols);
-	const struct binding *binding = count == 1 ? config_binding(&server->config,
-		false, modifiers, xkb_keysym_to_lower(base_symbols[0])) : NULL;
+	const struct binding *binding = base_key_binding(keyboard, code, layout, modifiers);
 	/* Preserve the number-row shortcuts on keymaps with digits on a shifted level. */
 	if (binding == NULL && code >= KEY_1 && code <= KEY_9) {
 		binding = config_binding(&server->config, false, modifiers, XKB_KEY_1 + code - KEY_1);
@@ -153,6 +173,10 @@ static bool run_binding(struct input_keyboard *keyboard, uint32_t code) {
 	if (binding == NULL) {
 		xkb_keysym_t symbol = xkb_state_key_get_one_sym(device->xkb_state, code + 8);
 		binding = config_binding(&server->config, false, modifiers, xkb_keysym_to_lower(symbol));
+	}
+	/* Keep the first layout's shortcuts reachable in another writing system. */
+	if (binding == NULL && layout != 0 && layout != XKB_LAYOUT_INVALID) {
+		binding = base_key_binding(keyboard, code, 0, modifiers);
 	}
 	if (binding == NULL || binding->action == BIND_NONE) {
 		return false;
@@ -185,8 +209,17 @@ static void handle_key(struct wl_listener *listener, void *data) {
 static void handle_modifiers(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct input_keyboard *keyboard = wl_container_of(listener, keyboard, modifiers);
-	activate_keyboard(keyboard->server, keyboard);
-	wlr_seat_keyboard_notify_modifiers(keyboard->server->seat, &keyboard->device->modifiers);
+	struct server *server = keyboard->server;
+	/* The nested backend forwards the parent's group with each modifier change. */
+	if (server->nested && server->config.keyboard.layout != NULL &&
+			keyboard->device->modifiers.group != server->keyboard_group &&
+			server->keyboard_group < xkb_keymap_num_layouts(keyboard->device->keymap)) {
+		set_keyboard_group(keyboard->device, server->keyboard_group);
+		return;
+	}
+	if (server->active_keyboard == keyboard) {
+		wlr_seat_keyboard_notify_modifiers(server->seat, &keyboard->device->modifiers);
+	}
 }
 
 static void handle_keyboard_destroy(struct wl_listener *listener, void *data) {
@@ -218,18 +251,16 @@ static void add_keyboard(struct server *server, struct wlr_input_device *device)
 	}
 	keyboard->server = server;
 	keyboard->device = wlr_keyboard_from_input_device(device);
-	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-	struct xkb_keymap *keymap = context == NULL ? NULL :
-		xkb_keymap_new_from_names(context, NULL, XKB_KEYMAP_COMPILE_NO_FLAGS);
-	bool configured = keymap != NULL && wlr_keyboard_set_keymap(keyboard->device, keymap);
-	xkb_keymap_unref(keymap);
-	xkb_context_unref(context);
-	if (!configured) {
+	const struct keyboard_options *options = &server->config.keyboard;
+	if (!wlr_keyboard_set_keymap(keyboard->device, options->keymap)) {
 		wlr_log(WLR_ERROR, "Could not apply the XKB keymap to %s", device->name);
 		free(keyboard);
 		return;
 	}
-	wlr_keyboard_set_repeat_info(keyboard->device, 25, 600);
+	if (server->keyboard_group < xkb_keymap_num_layouts(options->keymap)) {
+		set_keyboard_group(keyboard->device, server->keyboard_group);
+	}
+	wlr_keyboard_set_repeat_info(keyboard->device, options->repeat_rate, options->repeat_delay);
 	listen_for(&keyboard->device->events.key, &keyboard->key, handle_key);
 	listen_for(&keyboard->device->events.modifiers, &keyboard->modifiers, handle_modifiers);
 	listen_for(&device->events.destroy, &keyboard->destroy, handle_keyboard_destroy);
@@ -260,6 +291,31 @@ static void handle_pointer_destroy(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void configure_touchpad(struct wlr_input_device *device, const struct touchpad_options *options) {
+#ifdef WLR_HAS_LIBINPUT_BACKEND
+	if (!wlr_input_device_is_libinput(device)) {
+		return;
+	}
+	struct libinput_device *handle = wlr_libinput_get_device_handle(device);
+	if (libinput_device_config_tap_get_finger_count(handle) == 0) {
+		return;
+	}
+	enum libinput_config_tap_state tap = libinput_device_config_tap_get_default_enabled(handle);
+	if (options->tap_to_click >= 0) {
+		tap = options->tap_to_click ? LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED;
+	}
+	libinput_device_config_tap_set_enabled(handle, tap);
+	if (libinput_device_config_scroll_has_natural_scroll(handle)) {
+		int natural = options->natural_scroll >= 0 ? options->natural_scroll :
+			libinput_device_config_scroll_get_default_natural_scroll_enabled(handle);
+		libinput_device_config_scroll_set_natural_scroll_enabled(handle, natural);
+	}
+#else
+	(void)device;
+	(void)options;
+#endif
+}
+
 static void add_pointer(struct server *server, struct wlr_input_device *device) {
 	struct input_pointer *pointer = calloc(1, sizeof(*pointer));
 	if (pointer == NULL) {
@@ -267,10 +323,37 @@ static void add_pointer(struct server *server, struct wlr_input_device *device) 
 		return;
 	}
 	pointer->server = server;
+	pointer->device = device;
+	configure_touchpad(device, &server->config.touchpad);
 	wlr_cursor_attach_input_device(server->cursor, device);
 	listen_for(&device->events.destroy, &pointer->destroy, handle_pointer_destroy);
 	wl_list_insert(&server->pointers, &pointer->link);
 	update_capabilities(server);
+}
+
+void input_update_config(struct server *server, const struct config *previous) {
+	const struct keyboard_options *before = &previous->keyboard;
+	const struct keyboard_options *after = &server->config.keyboard;
+	bool remap = strcmp(before->layout ? before->layout : "", after->layout ? after->layout : "") != 0 ||
+		strcmp(before->variant ? before->variant : "", after->variant ? after->variant : "") != 0 ||
+		strcmp(before->options ? before->options : "", after->options ? after->options : "") != 0;
+	if (remap) {
+		server->keyboard_group = 0;
+	}
+	struct input_keyboard *keyboard;
+	wl_list_for_each(keyboard, &server->keyboards, link) {
+		if (remap && !wlr_keyboard_set_keymap(keyboard->device, after->keymap)) {
+			wlr_log(WLR_ERROR, "Could not reload the XKB keymap for %s", keyboard->device->base.name);
+		}
+		wlr_keyboard_set_repeat_info(keyboard->device, after->repeat_rate, after->repeat_delay);
+	}
+	if (previous->touchpad.tap_to_click != server->config.touchpad.tap_to_click ||
+			previous->touchpad.natural_scroll != server->config.touchpad.natural_scroll) {
+		struct input_pointer *pointer;
+		wl_list_for_each(pointer, &server->pointers, link) {
+			configure_touchpad(pointer->device, &server->config.touchpad);
+		}
+	}
 }
 
 static void handle_new_input(struct wl_listener *listener, void *data) {

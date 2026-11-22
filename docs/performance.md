@@ -38,6 +38,19 @@ xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
 
 The script saves the raw frame trace and process logs for each run alongside a `results.json` summary. Keep the resolution, number of windows, renderer, and options consistent when comparing builds. Run a single benchmark at a time to limit contention from other sessions.
 
+## The 0.7 desktop update
+
+Three nested Pixman runs per build used 24 Foot windows and the dark preset. The panel and other desktop helpers were outside these compositor-only measurements.
+
+| Metric | 0.6.0-3 | 0.7.0-1 |
+| --- | ---: | ---: |
+| Tiled idle PSS | 14.1 MiB | 14.1 MiB |
+| Output submissions during the four-second idle sample | 0 | 0 |
+| Median frame-handler time during workspace switches | 2.42 ms | 2.31 ms |
+| 95th-percentile presentation interval during workspace switches | 17.38 ms | 17.76 ms |
+
+For windows with a single Wayland surface, capture reuses the last rendered buffer until the application commits another frame. The portal still receives a copy in its requested buffer. In a nested Pixman test, a 642×416 XTerm window changed its text every 450 ms. The compositor rendered 3 frames and reused 28 while the PipeWire client verified 30 changing frames. A window with independent subsurfaces is rendered from its full surface tree.
+
 ## Collect a trace on a physical output
 
 The compositor's optional trace works with either build and backend. Start with a nested test. From an existing Wayland session, use a new output filename.

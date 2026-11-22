@@ -23,6 +23,9 @@ struct capture_window {
 	struct wlr_ext_foreign_toplevel_handle_v1 *handle;
 	struct wlr_ext_image_capture_source_v1 source;
 	struct wlr_swapchain *swapchain;
+	struct wlr_buffer *cached_buffer;
+	uint32_t cached_seq;
+	size_t rendered_frames, reused_frames;
 	struct wl_event_source *frame_timer;
 	unsigned int sessions;
 	bool source_initialized, frame_pending;
@@ -70,6 +73,8 @@ static bool update_swapchain(struct capture_window *window, struct wlr_box box) 
 		wlr_swapchain_destroy(swapchain);
 		return false;
 	}
+	wlr_buffer_unlock(window->cached_buffer);
+	window->cached_buffer = NULL;
 	wlr_swapchain_destroy(window->swapchain);
 	window->swapchain = swapchain;
 	return true;
@@ -100,6 +105,17 @@ static struct wlr_buffer *render_window(struct capture_window *window, struct wl
 	if (!update_swapchain(window, box)) {
 		return NULL;
 	}
+	const struct wlr_surface_state *state = &window->surface->current;
+	/* A root commit sequence cannot describe changes to independent subsurfaces. */
+	bool cacheable = wl_list_empty(&state->subsurfaces_above) &&
+		wl_list_empty(&state->subsurfaces_below);
+	if (cacheable && window->cached_buffer != NULL && window->cached_seq == state->seq) {
+		window->reused_frames++;
+		return wlr_buffer_lock(window->cached_buffer);
+	}
+	wlr_buffer_unlock(window->cached_buffer);
+	window->cached_buffer = NULL;
+
 	struct wlr_buffer *buffer = wlr_swapchain_acquire(window->swapchain);
 	if (buffer == NULL) {
 		return NULL;
@@ -115,6 +131,11 @@ static struct wlr_buffer *render_window(struct capture_window *window, struct wl
 		struct window_render render = {.box = box, .pass = pass};
 		wlr_surface_for_each_surface(window->surface, render_surface, &render);
 		if (wlr_render_pass_submit(pass)) {
+			window->rendered_frames++;
+			if (cacheable) {
+				window->cached_buffer = wlr_buffer_lock(buffer);
+				window->cached_seq = state->seq;
+			}
 			return buffer;
 		}
 	}
@@ -162,6 +183,11 @@ static void capture_stop(struct wlr_ext_image_capture_source_v1 *source) {
 	if (--window->sessions == 0) {
 		wl_event_source_timer_update(window->frame_timer, 0);
 		window->frame_pending = false;
+		wlr_log(WLR_DEBUG, "Window capture rendered %zu frames and reused %zu",
+			window->rendered_frames, window->reused_frames);
+		window->rendered_frames = window->reused_frames = 0;
+		wlr_buffer_unlock(window->cached_buffer);
+		window->cached_buffer = NULL;
 		wlr_swapchain_destroy(window->swapchain);
 		window->swapchain = NULL;
 	}

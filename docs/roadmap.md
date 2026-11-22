@@ -4,8 +4,7 @@
 
 - Verify direct DRM and libinput sessions on physical Arch Linux hardware, including monitor unplug and reconnect, multiple connector modes, fractional scales, and suspend/resume. Nested output removal and client migration have a smoke test.
 - Add optional scrolling tiling. Dwindle, master-stack, monocle, and manual floating are available today.
-- Apply active-output resolution, refresh rate, and scaling changes without reopening the output. Explicit output positions already reload.
-- Add keyboard layout and repeat configuration, touchpad settings, natural scrolling, and gestures. The default click and pointer focus modes are now configurable.
+- Add touchpad gestures.
 
 ## Phase 3 and Phase 4 follow-up
 

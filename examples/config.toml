@@ -56,6 +56,15 @@
 # "Super+left" = "drag"
 # "Super+right" = "drag-resize"
 
+[keyboard]
+# layout = "us,pl"                # Super+Shift+Space cycles configured layouts
+# repeat_rate = 25
+# repeat_delay = 600
+
+[touchpad]
+# tap_to_click = true
+# natural_scroll = true
+
 # [[rules]]
 # app_id = "my.app"
 # floating = true

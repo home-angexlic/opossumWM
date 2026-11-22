@@ -68,8 +68,8 @@ after_key() {
 # This suite asserts the window manager's settled geometry and exact client colors.
 plain_flags=(--no-animations --no-decorations --no-shadows --inactive-opacity 1)
 
-env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET "$wm" >"$log/missing-parent.stdout" 2>"$log/missing-parent.log" && exit 1
-grep -q 'needs a parent Wayland session' "$log/missing-parent.log"
+env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET "$wm" --nested >"$log/missing-parent.stdout" 2>"$log/missing-parent.log" && exit 1
+grep -q 'A nested session needs a Wayland desktop' "$log/missing-parent.log"
 "$wm" --nested --tty >"$log/bad-args.log" 2>&1 && exit 1
 grep -q '^Usage:' "$log/bad-args.log"
 env -u WAYLAND_DISPLAY -u DISPLAY "$wm" --check-config >"$log/check-default.log"

@@ -26,6 +26,7 @@
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
 #include "capture.h"
+#include "desktop.h"
 #include "server.h"
 
 extern char **environ;
@@ -74,6 +75,7 @@ void server_reload_config(struct server *server) {
 	}
 	struct config previous = server->config;
 	server->config = next;
+	input_update_config(server, &previous);
 	output_update_config(server, &previous);
 	view_update_config(server, &previous);
 	config_finish(&previous);
@@ -247,18 +249,27 @@ enum effect_option {
 	OPT_CHECK_CONFIG,
 	OPT_XWAYLAND,
 	OPT_FRAME_TRACE,
+	OPT_DESKTOP,
+	OPT_DOCTOR,
+	OPT_LAUNCHER,
+	OPT_TERMINAL,
 };
 
 static void usage(FILE *stream, const char *program) {
 	fprintf(stream, "Usage: %s [--nested | --tty] [--outputs N] [--startup COMMAND] [OPTIONS]\n", program);
-	fputs("  --nested, -n       Run inside an existing Wayland session (default)\n"
+	fputs("  --nested, -n       Run inside an existing Wayland session\n"
 		"  --tty, -t          Start a direct DRM/libinput session from a Linux VT\n"
+		"                    With no mode flag, use the Wayland parent or a local Linux VT\n"
+		"  --desktop         Start the packaged desktop (automatic on a local VT)\n"
 		"  --outputs N        Open 1 to 8 nested output windows\n"
 		"  --xwayland         Enable the optional X11 application server\n"
 		"  --frame-trace FILE Write output frame and presentation timings to a new TSV file\n"
 		"  --startup, -s      Run a shell command on the new Wayland display\n"
 		"  --config PATH      Use a specific TOML configuration file\n"
 		"  --check-config     Validate configuration and exit without a display\n"
+		"  --doctor           Check configuration and desktop dependencies\n"
+		"  --launcher         Open the application menu on the current Wayland display\n"
+		"  --terminal         Open the default terminal on the current Wayland display\n"
 		"  --animation-ms N   Duration from 0 to 2000 ms (default 180)\n"
 		"  --no-animations   Disable animations\n"
 		"  --animation-curve ease-out|linear|spring|bounce\n"
@@ -281,10 +292,14 @@ int main(int argc, char **argv) {
 	const struct option options[] = {
 		{"nested", no_argument, NULL, 'n'},
 		{"tty", no_argument, NULL, 't'},
+		{"desktop", no_argument, NULL, OPT_DESKTOP},
 		{"outputs", required_argument, NULL, 'o'},
 		{"startup", required_argument, NULL, 's'},
 		{"config", required_argument, NULL, OPT_CONFIG},
 		{"check-config", no_argument, NULL, OPT_CHECK_CONFIG},
+		{"doctor", no_argument, NULL, OPT_DOCTOR},
+		{"launcher", no_argument, NULL, OPT_LAUNCHER},
+		{"terminal", no_argument, NULL, OPT_TERMINAL},
 		{"xwayland", no_argument, NULL, OPT_XWAYLAND},
 		{"frame-trace", required_argument, NULL, OPT_FRAME_TRACE},
 		{"animation-ms", required_argument, NULL, OPT_ANIMATION_MS},
@@ -303,11 +318,12 @@ int main(int argc, char **argv) {
 		{"version", no_argument, NULL, 'V'},
 		{0},
 	};
-	bool nested = false, tty = false;
+	bool nested = false, tty = false, desktop = false;
 	char *startup = NULL;
 	const char *explicit_config = NULL;
 	const char *trace_path = NULL;
 	bool check_config = false, xwayland = false;
+	bool doctor = false, launcher = false, terminal = false;
 	int outputs = 1;
 	bool outputs_set = false;
 	enum wlr_log_importance verbosity = WLR_INFO;
@@ -324,6 +340,7 @@ int main(int argc, char **argv) {
 		switch (option) {
 		case 'n': nested = true; break;
 		case 't': tty = true; break;
+		case OPT_DESKTOP: desktop = true; break;
 		case 'o':
 			if (optarg[0] < '1' || optarg[0] > '8' || optarg[1] != '\0') {
 				fputs("--outputs expects a number from 1 to 8.\n", stderr);
@@ -335,6 +352,9 @@ int main(int argc, char **argv) {
 		case 's': startup = optarg; break;
 		case OPT_CONFIG: explicit_config = optarg; break;
 		case OPT_CHECK_CONFIG: check_config = true; break;
+		case OPT_DOCTOR: doctor = true; break;
+		case OPT_LAUNCHER: launcher = true; break;
+		case OPT_TERMINAL: terminal = true; break;
 		case OPT_XWAYLAND: xwayland = true; break;
 		case OPT_FRAME_TRACE: trace_path = optarg; break;
 		case OPT_ANIMATION_MS:
@@ -398,35 +418,54 @@ int main(int argc, char **argv) {
 		default: usage(stderr, argv[0]); return EXIT_FAILURE;
 		}
 	}
-	if (optind < argc || (tty && (nested || outputs_set))) {
+	if (optind < argc || (tty && (nested || outputs_set)) ||
+			check_config + doctor + launcher + terminal > 1) {
 		usage(stderr, argv[0]);
 		return EXIT_FAILURE;
 	}
-	const char *parent = getenv("WAYLAND_DISPLAY");
-	if (!check_config && !tty && (parent == NULL || parent[0] == '\0') && getenv("WAYLAND_SOCKET") == NULL) {
-		fputs("opossumWM needs a parent Wayland session. Use --tty for a direct session.\n",
-			stderr);
-		return EXIT_FAILURE;
+	wlr_log_init(verbosity, NULL);
+	if (launcher || terminal) {
+		return (launcher ? desktop_launcher(true) : desktop_terminal(true)) ? EXIT_SUCCESS : EXIT_FAILURE;
 	}
-	if (!check_config && tty && ((parent != NULL && parent[0] != '\0') || getenv("WAYLAND_SOCKET") != NULL ||
-			getenv("DISPLAY") != NULL)) {
-		fputs("Run --tty from an active Linux virtual terminal outside a graphical session.\n",
-			stderr);
-		return EXIT_FAILURE;
+	const char *parent = getenv("WAYLAND_DISPLAY");
+	bool wayland_parent = (parent != NULL && *parent != '\0') || getenv("WAYLAND_SOCKET") != NULL;
+	const char *x11_display = getenv("DISPLAY");
+	bool x11_parent = x11_display != NULL && *x11_display != '\0';
+	if (!check_config && !doctor) {
+		if (!tty && !nested && !outputs_set && !wayland_parent && !x11_parent && desktop_on_vt()) {
+			tty = true;
+			desktop = true;
+		}
+		if (!tty && !wayland_parent) {
+			fputs("A nested session needs a Wayland desktop. For direct login, run opossumwm-session from a local Linux VT.\n", stderr);
+			return EXIT_FAILURE;
+		}
+		if (tty && (wayland_parent || x11_parent)) {
+			fputs("Run --tty from an active Linux virtual terminal outside a graphical session.\n", stderr);
+			return EXIT_FAILURE;
+		}
 	}
 
-	wlr_log_init(verbosity, NULL);
-	char *default_path = explicit_config == NULL ? config_default_path() : NULL;
+	char *default_path = explicit_config == NULL ? config_user_path("opossumwm/config.toml") : NULL;
 	struct server server = {
 		.nested = !tty,
 		.config_path = explicit_config != NULL ? explicit_config : default_path,
 		.config_optional = explicit_config == NULL,
 		.effect_overrides = overrides,
 	};
-	if (server.config_optional && !check_config) {
+	if (server.config_optional && !check_config && !doctor) {
 		config_write_example(default_path);
 	}
-	if (!config_load(&server.config, server.config_path, server.config_optional)) {
+	bool valid = config_load(&server.config, server.config_path, server.config_optional);
+	if (doctor) {
+		bool ready = desktop_doctor(server.config_path, valid ? &server.config : NULL);
+		if (valid) {
+			config_finish(&server.config);
+		}
+		free(default_path);
+		return ready ? EXIT_SUCCESS : EXIT_FAILURE;
+	}
+	if (!valid) {
 		free(default_path);
 		return EXIT_FAILURE;
 	}
@@ -493,11 +532,16 @@ int main(int argc, char **argv) {
 	if (xwayland && !view_enable_xwayland(&server)) {
 		goto cleanup;
 	}
+	if (!xwayland && tty && desktop && desktop_has_xwayland() && !view_enable_xwayland(&server)) {
+		wlr_log(WLR_INFO, "Continuing with native Wayland applications.");
+	}
 
 	printf("WAYLAND_DISPLAY=%s\n", socket);
 	fflush(stdout);
 	if (startup != NULL) {
 		server_shell(startup);
+	} else if (desktop && !desktop_start(server.nested)) {
+		goto cleanup;
 	}
 	wl_display_run(server.display);
 	result = server.backend_lost ? EXIT_FAILURE : EXIT_SUCCESS;
