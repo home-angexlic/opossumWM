@@ -9,13 +9,6 @@ struct wlr_backend;
 struct wlr_output;
 struct wlr_renderer;
 struct wlr_scene_tree;
-struct wlr_scene_buffer;
-enum { OVERVIEW_CARDS = 12 };
-struct overview_row {
-	const char *title, *app_id;
-	unsigned int workspace;
-	struct wlr_surface *surface;
-};
 struct wlr_surface;
 
 enum border_gradient { GRADIENT_NONE, GRADIENT_HORIZONTAL, GRADIENT_VERTICAL };
@@ -70,8 +63,5 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 bool effects_frame(struct server *server, struct wlr_output *output, uint64_t now);
 void effects_clear_snapshots(struct server *server, struct wlr_output *output);
 void effects_schedule(struct wlr_output *output);
-size_t effects_overview_capacity(struct wlr_box bounds, size_t *columns);
-void effects_overview_draw(struct server *server, struct wlr_box bounds,
-	const struct overview_row *rows, size_t count, size_t selected, size_t columns);
 
 #endif

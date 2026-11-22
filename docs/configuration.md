@@ -61,7 +61,7 @@ shadow_softness = 1.0
 shadow_color = [0.0, 0.0, 0.0, 0.5]
 ```
 
-Colors accept `#RRGGBB`, `#RRGGBBAA`, and `[red, green, blue, alpha]` with channels from 0 to 1. The accent supplies the active border color. Set `decoration.active_border` to override it. To switch presets, choose `dark`, `light`, `low-effects`, `visual-effects`, `vibrant`, or `graphite` and reload. `graphite` uses warm gradient outlines, fully opaque windows, and short fades and layout transitions. `vibrant` enables cyan-to-violet focused outlines, pop opening, fade closing, and zoom for the scratchpad. Explicit settings override presets. `low-effects` disables decorations, shadows, and animations and uses full window opacity. `visual-effects` enables blur on SceneFX.
+Colors accept `#RRGGBB`, `#RRGGBBAA`, and `[red, green, blue, alpha]` with channels from 0 to 1. The accent supplies the active border color. Set `decoration.active_border` to override it. To switch presets, choose `dark`, `light`, `low-effects`, `visual-effects`, `vibrant`, or `graphite` and reload. `graphite` uses warm gradient outlines, fully opaque windows, and short fades and layout transitions. `vibrant` enables cyan-to-violet focused outlines, pop opening and closing, and zoom for the scratchpad. Explicit settings override presets. `low-effects` disables decorations, shadows, and animations and uses full window opacity. `visual-effects` enables blur on SceneFX.
 
 Windows are opaque by default. Set `inactive_opacity` below 1 if you want to dim unfocused windows.
 
@@ -82,29 +82,19 @@ Blur applies behind floating windows on SceneFX. Radius ranges from 1 to 30, pas
 
 ## Animations
 
-By default, new windows pop into place over 240 ms, closing windows slide out over 190 ms, and workspace switches take 250 ms. Tiled windows with very little room to slide on multi-monitor layouts also scale in slightly.
+By default, windows zoom in and out over 220 ms, and workspace switches slide over 250 ms. Tiled windows with very little room to slide on multi-monitor layouts also scale in slightly.
 
 ```toml
-[animations]
-enabled = true
-duration_ms = 180
-easing = "ease-out"
-window_close = "fade"
-
-[animations.window_open]
-style = "slide"
-direction = "up"
+[animations.window]
+style = "zoom"
 duration_ms = 220
-easing = "spring"
-stiffness = 100
-damping = 6
+easing = "ease-out"
 
 [animations.workspace]
 style = "slide"
-speed = 1.25
-
-[animations.window_resize]
-enabled = false
+direction = "auto"
+distance = 140
+duration_ms = 260
 ```
 
 | Setting | Values |
@@ -115,7 +105,7 @@ enabled = false
 | `stiffness`, `damping` | Spring curve parameters. Stiffness ranges from 1 to 900 and damping from 1 to 30. |
 | `enabled` | `true` or `false`. Global `false` disables all events. |
 
-Event tables are `window_open`, `window_close`, `window_move`, `window_resize`, `workspace`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. Open, close, workspace, and scratchpad accept a `style` of `slide` or `fade` and a slide `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. For a slide, set `distance` from 0 to 512 logical pixels in the event table. Zero chooses the event’s default distance. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
+Use `window` for shared opening and closing settings. A `window_open` or `window_close` table overrides individual fields for that event. Window effects support `slide`, `fade`, `zoom`, `pop`, and `scale`. Workspace effects support `slide`, `fade`, and `zoom`. Other event tables are `window_move`, `window_resize`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. For slides, choose a `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. For a slide, set `distance` from 0 to 512 logical pixels in the event table. Zero chooses the event’s default distance. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
 
 ```toml
 [animations.launcher_open]
@@ -154,9 +144,8 @@ scratchpad = "scale"
 
 Use `Super`, `Shift`, `Ctrl`, and `Alt` with XKB key names such as `Return`, `space`, or `Left`. Mouse buttons are `left`, `right`, `middle`, `back`, and `forward`. Unspecified shortcuts retain their defaults. `none` removes an inherited shortcut. `exec:COMMAND` runs through `/bin/sh` on the compositor's Wayland display. The `launcher` action starts Rofi with its own configuration. Use an `exec:` binding to change the launcher command.
 
-The default Alt+Tab binding runs `window-overview`. Hold Alt and press Tab to cycle through recent windows across workspaces and monitors. Use Shift+Tab to reverse direction or use the arrow keys. Release Alt or press Enter to switch. Escape cancels. The zoom-out grid shows titles and workspace numbers across all workspaces and monitors. Click a card to activate it. CPU-readable shared-memory windows have previews. Other windows use title cards. Cycling continues onto more pages when the grid fills up.
 
-Other actions are `terminal`, `focus-next`, `close`, `cycle-layout`, `toggle-floating`, `fullscreen`, `maximize`, `scratchpad`, `store-scratchpad`, `keyboard-next`, `quit`, and `reload`. Use `workspace:1` through `workspace:9` to switch workspaces on the monitor under the pointer, or on the monitor selected with `focus-monitor-prev` or `focus-monitor-next` until the next pointer movement or click. Use `send:1` through `send:9` to move the focused window to a workspace on its current monitor. `promote-to-master` places the focused tile first in dwindle or master-stack. `master-count-increase` and `master-count-decrease` change the master count. Use `focus:left`, `move:left`, or `resize:left` with any of the four directions. `drag` moves floating windows and detaches tiles at 70% of their tiled size on the first drag, subject to client size hints. On release, a dragged tile rejoins the layout near the pointer. An already-floating window stays floating. A drop goes to the active workspace of the monitor under the pointer. Use a `workspace:1` through `workspace:9` key binding during a move to carry the window to that workspace. `drag-resize` adjusts the main split near the divider in dwindle or master-stack and resizes floating windows. The default binding is Super+right-drag.
+Other actions are `terminal`, `focus-next`, `close`, `cycle-layout`, `toggle-floating`, `fullscreen`, `maximize`, `scratchpad`, `store-scratchpad`, `keyboard-next`, `quit`, and `reload`. Use `workspace:1` through `workspace:9` to switch workspaces on the monitor under the pointer, or on the monitor selected with `focus-monitor-prev` or `focus-monitor-next` until the next pointer movement or click. Use `send:1` through `send:9` to move the focused window to a workspace on its current monitor. `promote-to-master` places the focused tile first in dwindle or master-stack. `master-count-increase` and `master-count-decrease` change the master count. Use `focus:left`, `move:left`, or `resize:left` with any of the four directions. `drag` moves floating windows and detaches tiles at 70% of their tiled size on the first drag, subject to client size hints. On release, a dragged tile rejoins the layout near the pointer. An already-floating window stays floating. A drop goes to the active workspace of the monitor under the pointer. Use a `workspace:1` through `workspace:9` key binding during a move to carry the window to that workspace. `drag-resize` adjusts the main split from inside either tile or from the divider in dwindle or master-stack. It also resizes floating windows. The default binding is Super+right-drag.
 
 Use XKB layout names separated by commas and press **Super+Shift+Space** to cycle. Keys without a shortcut in the current layout can still use the first layout's shortcuts. The optional `variant` and `options` strings use XKB names. `repeat_rate` is repeats per second from 0 to 100, where 0 disables repeat. `repeat_delay` is the delay in milliseconds from 0 to 5000.
 

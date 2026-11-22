@@ -13,7 +13,7 @@ protocols = dependency('wayland-protocols', version: '>=1.44')
 scanner = find_program('wayland-scanner', native: true)
 cc = meson.get_compiler('c')
 common_deps = [wlroots, wayland_server, xkbcommon, dependency('libdrm'),
-  dependency('pixman-1'), dependency('pangocairo'), cc.find_library('m')]
+  dependency('pixman-1'), cc.find_library('m')]
 if cc.get_define('WLR_HAS_LIBINPUT_BACKEND', prefix: '#include <wlr/config.h>',
     dependencies: wlroots) != ''
   common_deps += [dependency('libinput')]

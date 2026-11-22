@@ -575,8 +575,17 @@ wm_pid=
 echo "PASS: animation pixels, responsive typing, workspace slide, resize, floating shadow, close fade and idle frame scheduling"
 
 rm -f "$log/alpha.log"
-WLR_RENDERER=pixman "$wm" --nested --verbose --config "$log/effects.toml" \
-	--window-animation scale --startup "$runtime/first" >"$log/scale.stdout" 2>"$log/scale.log" &
+cat >"$log/paired.toml" <<'TOML'
+[animations]
+duration_ms = 1600
+easing = "linear"
+[animations.window]
+style = "scale"
+[animations.workspace]
+style = "fade"
+TOML
+WLR_RENDERER=pixman "$wm" --nested --verbose --config "$log/paired.toml" \
+	--startup "$runtime/first" >"$log/scale.stdout" 2>"$log/scale.log" &
 wm_pid=$!
 wait_log "$log/scale.log" 'Mapped proof.first'
 wait_for_frame solid 550 345
@@ -584,10 +593,19 @@ capture_matches background 24 345
 xdotool mousemove --window "$host_window" 550 345 click 1
 wait_log "$log/alpha.log" 'wl_pointer#[0-9]+.button\('
 wait_for_frame solid 24 345
+xdotool key super+2
+wait_for_frame fade 700 400
+wait_for_frame background 700 400
+xdotool key super+1
+wait_for_frame solid 24 345
+xdotool key super+q
+wait_for_frame background 24 345
+capture_matches solid 700 400
+wait_for_frame background 700 400
 xdotool key super+shift+Escape
 wait "$wm_pid"
 wm_pid=
-echo "PASS: scaled live surface renders at its animated size and accepts pointer input"
+echo "PASS: matched scale-in and scale-out, independent workspace fade, and scaled pointer input"
 
 cat >"$log/config.toml" <<'TOML'
 include = ["theme.toml", "rules.toml"]
@@ -735,8 +753,8 @@ xdotool key super+Return
 wait_log "$log/graphite.log" 'mode tiled, 528x708 at 556,16'
 wait_for_frame background 500 8
 wait_for_frame '#254b3d' 810 345
-xdotool mousemove --window "$host_window" 550 345 sleep 0.1 \
-	keydown Super_L mousedown 3 sleep 0.12 mousemove --window "$host_window" 650 345 \
+xdotool mousemove --window "$host_window" 400 345 sleep 0.1 \
+	keydown Super_L mousedown 3 sleep 0.12 mousemove --window "$host_window" 500 345 \
 	sleep 0.12 mouseup 3 keyup Super_L
 wait_log "$log/alpha.log" "$configure\(628, 708,"
 wait_log "$log/beta.log" "$configure\(428, 708,"

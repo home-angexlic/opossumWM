@@ -45,8 +45,8 @@
 # enabled = true
 # duration_ms = 240              # Optional global timing override
 # easing = "ease-out"
-# window_open = "pop"          # slide, fade, zoom, pop, scale
-# window_close = "slide"
+# window = "zoom"                # Shared opening and closing style
+# window_open = "fade"           # Optional override for opening
 # workspace = { style = "slide", distance = 112 }
 
 # [animations.focus]
@@ -58,7 +58,6 @@
 [keys]
 # "Super+Return" = "exec:kitty"
 # "Super+D" = "launcher"
-# "Alt+Tab" = "window-overview"
 
 [mouse]
 # "Super+left" = "drag"

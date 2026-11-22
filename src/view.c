@@ -30,7 +30,7 @@ enum view_mode {
 };
 
 struct view {
-	struct wl_list link, overview_link;
+	struct wl_list link, focus_link;
 	struct server *server;
 	struct wlr_xdg_toplevel *toplevel;
 	struct wlr_surface *surface;
@@ -45,8 +45,8 @@ struct view {
 	struct wlr_scene_tree *content;
 	struct wlr_scene_rect *fullscreen_backdrop;
 	struct capture_window *capture;
-	struct wlr_foreign_toplevel_handle_v1 *overview_handle;
-	struct wl_listener overview_activate;
+	struct wlr_foreign_toplevel_handle_v1 *foreign_handle;
+	struct wl_listener foreign_activate;
 	struct window_style style;
 	struct animation motion, focus_motion;
 	struct appearance visual, from;
@@ -186,7 +186,7 @@ static struct view *view_parent(struct view *view) {
 	}
 	if (view->dialog) {
 		struct view *candidate;
-		wl_list_for_each(candidate, &view->server->overview_windows, overview_link) {
+		wl_list_for_each(candidate, &view->server->focus_order, focus_link) {
 			if (candidate != view && !candidate->dialog && !candidate->scratch_hidden &&
 					(!view->mapped || (candidate->output == view->output &&
 					 candidate->workspace == view->workspace)) && dialog_same_app(view, candidate)) {
@@ -329,13 +329,13 @@ static void handle_new_decoration(struct wl_listener *listener, void *data) {
 	update_decoration(view);
 }
 
-static void overview_update_identity(struct view *view) {
-	if (view->overview_handle == NULL) {
+static void foreign_update_identity(struct view *view) {
+	if (view->foreign_handle == NULL) {
 		return;
 	}
 	const char *title = view_title(view), *app_id = view_app_id(view);
-	wlr_foreign_toplevel_handle_v1_set_title(view->overview_handle, title != NULL ? title : "");
-	wlr_foreign_toplevel_handle_v1_set_app_id(view->overview_handle, app_id != NULL ? app_id : "");
+	wlr_foreign_toplevel_handle_v1_set_title(view->foreign_handle, title != NULL ? title : "");
+	wlr_foreign_toplevel_handle_v1_set_app_id(view->foreign_handle, app_id != NULL ? app_id : "");
 }
 
 static void handle_set_title(struct wl_listener *listener, void *data) {
@@ -347,7 +347,7 @@ static void handle_set_title(struct wl_listener *listener, void *data) {
 	}
 #endif
 	capture_window_update(view->capture, view_title(view), view_app_id(view));
-	overview_update_identity(view);
+	foreign_update_identity(view);
 	update_decoration(view);
 }
 
@@ -360,13 +360,13 @@ static void handle_set_app_id(struct wl_listener *listener, void *data) {
 	}
 #endif
 	capture_window_update(view->capture, view_title(view), view_app_id(view));
-	overview_update_identity(view);
+	foreign_update_identity(view);
 	update_decoration(view);
 }
 
 static void activate_view(struct view *view, bool active) {
-	if (view->overview_handle != NULL) {
-		wlr_foreign_toplevel_handle_v1_set_activated(view->overview_handle, active);
+	if (view->foreign_handle != NULL) {
+		wlr_foreign_toplevel_handle_v1_set_activated(view->foreign_handle, active);
 	}
 #ifdef WLR_HAS_XWAYLAND
 	if (view->x11 != NULL) {
@@ -603,7 +603,7 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 }
 
 void view_focus(struct server *server, struct view *view) {
-	if (server->stopping || server->locked || server->overview_selected != NULL ||
+	if (server->stopping || server->locked ||
 			server->focused_layer != NULL || (view != NULL && !visible(view))) {
 		return;
 	}
@@ -625,10 +625,8 @@ void view_focus(struct server *server, struct view *view) {
 		}
 		server->focused_view = view;
 		if (view != NULL) {
-			if (server->overview_selected == NULL) {
-				wl_list_remove(&view->overview_link);
-				wl_list_insert(&server->overview_windows, &view->overview_link);
-			}
+			wl_list_remove(&view->focus_link);
+			wl_list_insert(&server->focus_order, &view->focus_link);
 			raise_with_dialogs(view, 0);
 			activate_view(view, true);
 			animate_focus(view, true);
@@ -739,9 +737,9 @@ static void keep_on_output(struct wlr_box *box, struct wlr_box area) {
 }
 
 static void configure_view(struct view *view, struct wlr_box box) {
-	if (view->overview_handle != NULL) {
-		wlr_foreign_toplevel_handle_v1_set_maximized(view->overview_handle, view->mode == VIEW_MAXIMIZED);
-		wlr_foreign_toplevel_handle_v1_set_fullscreen(view->overview_handle, view->mode == VIEW_FULLSCREEN);
+	if (view->foreign_handle != NULL) {
+		wlr_foreign_toplevel_handle_v1_set_maximized(view->foreign_handle, view->mode == VIEW_MAXIMIZED);
+		wlr_foreign_toplevel_handle_v1_set_fullscreen(view->foreign_handle, view->mode == VIEW_FULLSCREEN);
 	}
 #ifdef WLR_HAS_XWAYLAND
 	if (view->x11 != NULL) {
@@ -1019,9 +1017,6 @@ void view_output_removed(struct output *output) {
 	struct server *server = output->server;
 	struct wlr_output *device = output->device;
 	effects_clear_snapshots(server, device);
-	if (server->overview_output == device) {
-		view_overview_finish(server, false);
-	}
 	if (server->split_drag_output == device) {
 		view_end_drag(server, false);
 	}
@@ -1481,7 +1476,8 @@ bool view_start_split_drag(struct server *server, struct view *hit) {
 	struct wlr_output *device = wlr_output_layout_output_at(server->output_layout,
 		server->cursor->x, server->cursor->y);
 	struct output *output = output_find(server, device);
-	if (output == NULL || server->drag_view != NULL || server->split_drag_output != NULL) {
+	if (output == NULL || (hit != NULL && !on_workspace(hit, output)) ||
+			server->drag_view != NULL || server->split_drag_output != NULL) {
 		return false;
 	}
 	struct workspace *workspace = &output->workspaces[output->workspace];
@@ -1510,7 +1506,7 @@ bool view_start_split_drag(struct server *server, struct view *hit) {
 	double edge = horizontal ? first.x + first.width : first.y + first.height;
 	double cursor = horizontal ? server->cursor->x : server->cursor->y;
 	if (!wlr_box_contains_point(&inner, server->cursor->x, server->cursor->y) ||
-			cursor < edge - 12 || cursor > edge + gap + 12 || length <= gap) {
+			(hit == NULL && (cursor < edge - 12 || cursor > edge + gap + 12)) || length <= gap) {
 		return false;
 	}
 	server->split_drag_output = device;
@@ -1690,7 +1686,10 @@ void view_end_drag(struct server *server, bool relocate) {
 			view_apply_split_drag(output);
 		}
 	}
-	server->split_drag_output = NULL;
+	if (server->split_drag_output != NULL) {
+		wlr_cursor_set_xcursor(server->cursor, server->cursor_theme, "default");
+		server->split_drag_output = NULL;
+	}
 	struct view *view = server->drag_view;
 	if (view == NULL) {
 		return;
@@ -1753,8 +1752,8 @@ bool view_activate_pending(struct server *server) {
 	return visible(view);
 }
 
-static void overview_request_activate(struct wl_listener *listener, void *data) {
-	struct view *view = wl_container_of(listener, view, overview_activate);
+static void foreign_request_activate(struct wl_listener *listener, void *data) {
+	struct view *view = wl_container_of(listener, view, foreign_activate);
 	struct wlr_foreign_toplevel_handle_v1_activated_event *event = data;
 	struct server *server = view->server;
 	if (event->seat != server->seat || server->locked || server->stopping) {
@@ -1766,125 +1765,13 @@ static void overview_request_activate(struct wl_listener *listener, void *data) 
 	}
 }
 
-static void overview_draw(struct server *server) {
-	struct wlr_box bounds;
-	wlr_output_layout_get_box(server->output_layout, server->overview_output, &bounds);
-	struct overview_row rows[OVERVIEW_CARDS];
-	size_t columns;
-	size_t capacity = effects_overview_capacity(bounds, &columns);
-	size_t index = 0;
-	struct view *view;
-	wl_list_for_each(view, &server->overview_windows, overview_link) {
-		if (view == server->overview_selected) {
-			break;
-		}
-		index++;
-	}
-	size_t first = index / capacity * capacity;
-	size_t count = 0, position = 0;
-	wl_list_for_each(view, &server->overview_windows, overview_link) {
-		if (position++ < first) {
-			continue;
-		}
-		const char *title = view_title(view);
-		const char *app_id = view_app_id(view);
-		rows[count++] = (struct overview_row){
-			.title = title != NULL && *title != '\0' ? title : app_id != NULL ? app_id : "Window",
-			.app_id = app_id != NULL ? app_id : "",
-			.workspace = view->workspace + 1,
-			.surface = view->surface,
-		};
-		if (count == capacity) {
-			break;
-		}
-	}
-	if (count < columns && count != 0) {
-		columns = count;
-	}
-	server->overview_first = first;
-	server->overview_count = count;
-	server->overview_columns = columns;
-	effects_overview_draw(server, bounds, rows, count, index - first, columns);
-}
-
-void view_overview_finish(struct server *server, bool activate) {
-	struct view *view = server->overview_selected;
-	server->overview_selected = NULL;
-	server->overview_output = NULL;
-	server->overview_hold_alt = false;
-	server->overview_motion.duration = 0;
-	if (server->overview_panel != NULL) {
-		wlr_scene_node_destroy(&server->overview_panel->node);
-		server->overview_panel = NULL;
-	}
-	if (activate && view != NULL) {
-		server->pending_activation = view;
-		view_activate_pending(server);
-	}
-	input_refresh_pointer(server);
-}
-
-void view_overview_click(struct server *server) {
-	struct wlr_scene_buffer *panel = server->overview_panel;
-	size_t columns = server->overview_columns, count = server->overview_count;
-	if (panel != NULL && count != 0 && columns != 0 && panel->dst_width > 0 && panel->dst_height > 0) {
-		struct wlr_box box = server->overview_box;
-		double x = (server->cursor->x - panel->node.x) * box.width / panel->dst_width;
-		double y = (server->cursor->y - panel->node.y) * box.height / panel->dst_height;
-		int width = (box.width - 24) / (int)columns;
-		size_t rows = (count + columns - 1) / columns;
-		int height = (box.height - 36) / (int)rows;
-		if (x >= 12 && y >= 18 && x < 12 + width * columns && y < 18 + height * rows) {
-			size_t card = (size_t)((y - 18) / height) * columns + (size_t)((x - 12) / width);
-			if (card < count) {
-				size_t index = server->overview_first + card;
-				struct view *view;
-				wl_list_for_each(view, &server->overview_windows, overview_link) {
-					if (index-- == 0) {
-						server->overview_selected = view;
-						view_overview_finish(server, true);
-						return;
-					}
-				}
-			}
-		}
-	}
-	view_overview_finish(server, false);
-}
-
-void view_overview_step(struct server *server, bool backward, bool hold_alt) {
-	if (server->locked || server->focused_layer != NULL || server->drag_view != NULL ||
-			server->split_drag_output != NULL || wl_list_empty(&server->overview_windows)) {
-		return;
-	}
-	struct wl_list *head = &server->overview_windows;
-	if (server->overview_selected == NULL) {
-		server->overview_output = view_placement_output(server);
-		if (server->overview_output == NULL) {
-			return;
-		}
-		server->overview_hold_alt = hold_alt;
-		server->overview_selected = server->focused_view;
-		wlr_seat_pointer_notify_clear_focus(server->seat);
-	}
-	struct wl_list *current = server->overview_selected != NULL ?
-		&server->overview_selected->overview_link : head;
-	struct wl_list *next = backward ? current->prev : current->next;
-	if (next == head) {
-		next = backward ? head->prev : head->next;
-	}
-	struct view *selected = wl_container_of(next, selected, overview_link);
-	server->overview_selected = selected;
-	overview_draw(server);
-}
-
-static void overview_open(struct view *view) {
-	wl_list_insert(view->server->overview_windows.prev, &view->overview_link);
-	view->overview_handle = wlr_foreign_toplevel_handle_v1_create(view->server->window_overview);
-	if (view->overview_handle != NULL) {
-		overview_update_identity(view);
-		listen_for(&view->overview_handle->events.request_activate, &view->overview_activate,
-			overview_request_activate);
+static void foreign_open(struct view *view) {
+	wl_list_insert(view->server->focus_order.prev, &view->focus_link);
+	view->foreign_handle = wlr_foreign_toplevel_handle_v1_create(view->server->foreign_toplevels);
+	if (view->foreign_handle != NULL) {
+		foreign_update_identity(view);
+		listen_for(&view->foreign_handle->events.request_activate, &view->foreign_activate,
+			foreign_request_activate);
 	}
 }
 
@@ -1971,7 +1858,7 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 		restore_workspace_tiles(view);
 	}
 	wl_list_insert(server->views.prev, &view->link);
-	overview_open(view);
+	foreign_open(view);
 	if (mode == VIEW_NORMAL) {
 		view->mode = VIEW_NORMAL;
 		reflow(server, ANIM_OPEN);
@@ -2037,19 +1924,14 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 		return;
 	}
 	struct server *server = view->server;
-	wl_list_remove(&view->overview_link);
-	if (server->overview_selected == view) {
-		view_overview_finish(server, false);
-	} else if (server->overview_selected != NULL) {
-		overview_draw(server);
-	}
+	wl_list_remove(&view->focus_link);
 	if (server->pending_activation == view) {
 		server->pending_activation = NULL;
 	}
-	if (view->overview_handle != NULL) {
-		wl_list_remove(&view->overview_activate.link);
-		wlr_foreign_toplevel_handle_v1_destroy(view->overview_handle);
-		view->overview_handle = NULL;
+	if (view->foreign_handle != NULL) {
+		wl_list_remove(&view->foreign_activate.link);
+		wlr_foreign_toplevel_handle_v1_destroy(view->foreign_handle);
+		view->foreign_handle = NULL;
 	}
 	capture_window_close(view->capture);
 	view->capture = NULL;
@@ -2665,15 +2547,15 @@ static void handle_new_popup(struct wl_listener *listener, void *data) {
 
 bool view_init(struct server *server) {
 	wl_list_init(&server->views);
-	wl_list_init(&server->overview_windows);
+	wl_list_init(&server->focus_order);
 	server->shell = wlr_xdg_shell_create(server->display, 5);
 	if (server->shell == NULL) {
 		wlr_log(WLR_ERROR, "Could not create xdg-shell");
 		return false;
 	}
-	server->window_overview = wlr_foreign_toplevel_manager_v1_create(server->display);
-	if (server->window_overview == NULL) {
-		wlr_log(WLR_ERROR, "Could not initialize the window overview protocol");
+	server->foreign_toplevels = wlr_foreign_toplevel_manager_v1_create(server->display);
+	if (server->foreign_toplevels == NULL) {
+		wlr_log(WLR_ERROR, "Could not initialize the foreign toplevel protocol");
 		return false;
 	}
 	listen_for(&server->shell->events.new_toplevel, &server->new_toplevel, handle_new_toplevel);
@@ -2693,9 +2575,6 @@ bool view_init(struct server *server) {
 void view_finish(struct server *server) {
 	if (server->new_dialog.notify != NULL) {
 		wl_list_remove(&server->new_dialog.link);
-	}
-	if (server->overview_panel != NULL) {
-		view_overview_finish(server, false);
 	}
 	if (server->new_decoration.notify != NULL) {
 		wl_list_remove(&server->new_decoration.link);

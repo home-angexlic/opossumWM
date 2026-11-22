@@ -1,8 +1,5 @@
 /* SPDX-License-Identifier: MIT */
 #include <math.h>
-#include <limits.h>
-#include <stdio.h>
-#include <pango/pangocairo.h>
 #include <drm_fourcc.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +31,7 @@ struct ghost {
 	struct animation motion;
 	int x, y, dx, dy;
 	double target_scale;
+	bool fade;
 	size_t count, pixels;
 };
 
@@ -83,9 +81,9 @@ struct effect_options effects_default_options(void) {
 			.damping = 6,
 		};
 	}
-	options.animations[ANIM_OPEN].style = STYLE_POP;
-	options.animations[ANIM_OPEN].duration_ms = 240;
-	options.animations[ANIM_CLOSE].duration_ms = 190;
+	options.animations[ANIM_OPEN].style = STYLE_ZOOM;
+	options.animations[ANIM_OPEN].duration_ms = 220;
+	options.animations[ANIM_CLOSE] = options.animations[ANIM_OPEN];
 	options.animations[ANIM_WORKSPACE].duration_ms = 250;
 	options.animations[ANIM_SCRATCHPAD].style = STYLE_ZOOM;
 	options.animations[ANIM_SCRATCHPAD].duration_ms = 230;
@@ -155,192 +153,6 @@ static struct effect_texture *texture_create(int width, int height) {
 		wlr_buffer_init(&texture->base, &texture_impl, width, height);
 	}
 	return texture;
-}
-
-static void overview_label(cairo_t *cr, PangoLayout *layout, const char *text,
-		int x, int y, int width, double brightness) {
-	char *valid = g_utf8_make_valid(text, -1);
-	pango_layout_set_text(layout, valid, -1);
-	g_free(valid);
-	pango_layout_set_width(layout, width * PANGO_SCALE);
-	cairo_set_source_rgb(cr, brightness, brightness, brightness);
-	cairo_move_to(cr, x, y);
-	pango_cairo_show_layout(cr, layout);
-}
-
-enum { OVERVIEW_MAX_WIDTH = 1000, OVERVIEW_MAX_HEIGHT = 650, OVERVIEW_MARGIN = 16 };
-
-static int overview_extent(int available, int limit) {
-	int size = available - 2 * OVERVIEW_MARGIN;
-	return size < limit ? size : limit;
-}
-
-size_t effects_overview_capacity(struct wlr_box bounds, size_t *columns) {
-	int width = overview_extent(bounds.width, OVERVIEW_MAX_WIDTH);
-	int height = overview_extent(bounds.height, OVERVIEW_MAX_HEIGHT);
-	if (width < 120 || height < 100) {
-		*columns = 1;
-		return 1;
-	}
-	*columns = (size_t)(width / 210);
-	if (*columns == 0) {
-		*columns = 1;
-	}
-	size_t rows = (size_t)(height / 145);
-	if (rows == 0) {
-		rows = 1;
-	}
-	size_t count = rows * *columns;
-	return count < OVERVIEW_CARDS ? count : OVERVIEW_CARDS;
-}
-
-static bool overview_preview(cairo_t *cr, struct wlr_surface *surface, struct wlr_box area) {
-	if (surface == NULL || surface->buffer == NULL || wlr_box_empty(&area)) {
-		return false;
-	}
-	const struct wlr_linux_drm_syncobj_surface_v1_state *sync =
-		wlr_linux_drm_syncobj_v1_get_surface_state(surface);
-	struct wlr_buffer *buffer = surface->buffer->source;
-	struct wlr_shm_attributes shm;
-	if ((sync != NULL && sync->acquire_timeline != NULL) || buffer == NULL ||
-			!wlr_buffer_get_shm(buffer, &shm)) {
-		return false;
-	}
-	void *data;
-	uint32_t format;
-	size_t stride;
-	if (!wlr_buffer_begin_data_ptr_access(buffer, WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride)) {
-		return false;
-	}
-	bool drawn = (format == DRM_FORMAT_XRGB8888 || format == DRM_FORMAT_ARGB8888) && stride <= INT_MAX &&
-		buffer->width > 0 && buffer->height > 0;
-	if (drawn) {
-		cairo_format_t image_format = format == DRM_FORMAT_XRGB8888 ? CAIRO_FORMAT_RGB24 : CAIRO_FORMAT_ARGB32;
-		cairo_surface_t *image = cairo_image_surface_create_for_data(data, image_format,
-			buffer->width, buffer->height, (int)stride);
-		double scale = fmin((double)area.width / buffer->width, (double)area.height / buffer->height);
-		cairo_save(cr);
-		cairo_translate(cr, area.x + (area.width - buffer->width * scale) / 2,
-			area.y + (area.height - buffer->height * scale) / 2);
-		cairo_scale(cr, scale, scale);
-		cairo_set_source_surface(cr, image, 0, 0);
-		cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
-		cairo_rectangle(cr, 0, 0, buffer->width, buffer->height);
-		cairo_fill(cr);
-		cairo_restore(cr);
-		cairo_surface_destroy(image);
-	}
-	wlr_buffer_end_data_ptr_access(buffer);
-	return drawn;
-}
-
-static bool overview_frame(struct server *server, struct wlr_output *output, uint64_t now) {
-	struct wlr_scene_buffer *panel = server->overview_panel;
-	if (panel == NULL || server->overview_output != output || server->overview_motion.duration == 0) {
-		return false;
-	}
-	double progress = animation_progress(&server->overview_motion, now);
-	struct wlr_box box = server->overview_box;
-	double scale = 1 + (server->overview_start_scale - 1) * (1 - progress);
-	int width = lround(box.width * scale), height = lround(box.height * scale);
-	wlr_scene_buffer_set_dest_size(panel, width, height);
-	wlr_scene_buffer_set_opacity(panel, opacity_mix(0.35f, 1, progress));
-	wlr_scene_node_set_position(&panel->node, box.x + (box.width - width) / 2, box.y + (box.height - height) / 2);
-	return server->overview_motion.duration != 0;
-}
-
-void effects_overview_draw(struct server *server, struct wlr_box bounds,
-		const struct overview_row *cards, size_t count, size_t selected, size_t columns) {
-	int width = overview_extent(bounds.width, OVERVIEW_MAX_WIDTH);
-	int preferred_width = 24 + (int)columns * 260;
-	if (preferred_width < width) {
-		width = preferred_width;
-	}
-	int available_height = overview_extent(bounds.height, OVERVIEW_MAX_HEIGHT);
-	int row_count = (int)((count + columns - 1) / columns);
-	int card_height = (available_height - 36) / row_count;
-	if (card_height > 178) {
-		card_height = 178;
-	}
-	int height = row_count * card_height + 36;
-	if (width < 120 || card_height < 55) {
-		return;
-	}
-	struct effect_texture *texture = texture_create(width, height);
-	if (texture == NULL) {
-		return;
-	}
-	cairo_surface_t *surface = cairo_image_surface_create_for_data(
-		(unsigned char *)texture->pixels, CAIRO_FORMAT_ARGB32, width, height, width * 4);
-	cairo_t *cr = cairo_create(surface);
-	cairo_set_source_rgba(cr, 0.06, 0.07, 0.09, 0.94);
-	cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-	cairo_paint(cr);
-	cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-	PangoLayout *layout = pango_cairo_create_layout(cr);
-	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
-	pango_layout_set_single_paragraph_mode(layout, true);
-	PangoFontDescription *title_font = pango_font_description_from_string("Sans Medium 11");
-	PangoFontDescription *detail_font = pango_font_description_from_string("Sans 9");
-	int card_width = (width - 24) / (int)columns;
-	for (size_t i = 0; i < count; ++i) {
-		int x = 12 + (int)(i % columns) * card_width;
-		int y = 18 + (int)(i / columns) * card_height;
-		const float *accent = server->config.effects.active_border;
-		cairo_set_source_rgb(cr, 0.15, 0.17, 0.20);
-		cairo_rectangle(cr, x + 4, y + 4, card_width - 8, card_height - 8);
-		cairo_fill_preserve(cr);
-		cairo_set_source_rgb(cr, i == selected ? accent[0] : 0.27,
-			i == selected ? accent[1] : 0.29, i == selected ? accent[2] : 0.34);
-		cairo_set_line_width(cr, i == selected ? 2 : 1);
-		cairo_stroke(cr);
-		int preview_height = card_height - 58;
-		pango_layout_set_font_description(layout, title_font);
-		if (!overview_preview(cr, cards[i].surface,
-				(struct wlr_box){x + 10, y + 10, card_width - 20, preview_height}) && preview_height >= 28) {
-			pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
-			overview_label(cr, layout, cards[i].app_id, x + 12, y + 10 + (preview_height - 18) / 2,
-				card_width - 24, 0.57);
-			pango_layout_set_alignment(layout, PANGO_ALIGN_LEFT);
-		}
-		overview_label(cr, layout, cards[i].title, x + 12, y + card_height - 42, card_width - 24, 0.96);
-		char detail[160];
-		snprintf(detail, sizeof(detail), "Workspace %u  ·  %s", cards[i].workspace, cards[i].app_id);
-		pango_layout_set_font_description(layout, detail_font);
-		overview_label(cr, layout, detail, x + 12, y + card_height - 23, card_width - 24, 0.72);
-	}
-	pango_font_description_free(detail_font);
-	pango_font_description_free(title_font);
-	g_object_unref(layout);
-	cairo_destroy(cr);
-	cairo_surface_destroy(surface);
-	server->overview_box = (struct wlr_box){
-		bounds.x + (bounds.width - width) / 2, bounds.y + (bounds.height - height) / 2, width, height};
-	server->overview_start_scale = fmin(1.10,
-		fmin((double)(bounds.width - 8) / width, (double)(bounds.height - 8) / height));
-	if (server->overview_panel == NULL) {
-		server->overview_panel = wlr_scene_buffer_create(server->desktop_layer, &texture->base);
-		if (server->overview_panel != NULL) {
-			server->overview_panel->point_accepts_input = ignore_input;
-			struct animation_settings settings = server->config.effects.animations[ANIM_WORKSPACE];
-			if (settings.duration_ms > 150) {
-				settings.duration_ms = 150;
-			}
-			settings.curve = CURVE_EASE_OUT;
-			animation_start(&server->overview_motion, animation_now(), &settings);
-		}
-	} else {
-		wlr_scene_buffer_set_buffer(server->overview_panel, &texture->base);
-	}
-	wlr_buffer_drop(&texture->base);
-	if (server->overview_panel != NULL) {
-		wlr_scene_node_set_position(&server->overview_panel->node, server->overview_box.x, server->overview_box.y);
-		wlr_scene_buffer_set_dest_size(server->overview_panel, width, height);
-		wlr_scene_node_raise_to_top(&server->overview_panel->node);
-		if (overview_frame(server, server->overview_output, animation_now())) {
-			effects_schedule(server->overview_output);
-		}
-	}
 }
 
 #ifndef OPOSSUMWM_SCENEFX
@@ -1043,6 +855,7 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 	ghost->dx = dx;
 	ghost->dy = dy;
 	ghost->target_scale = 1;
+	ghost->fade = settings->style != STYLE_SCALE;
 	double scale = animation_window_scale(settings->style);
 	if (scale != 1) {
 		struct appearance target = appearance_scaled(from, scale);
@@ -1090,6 +903,7 @@ void effects_clear_snapshots(struct server *server, struct wlr_output *output) {
 
 struct ghost_frame {
 	double progress, scale;
+	bool fade;
 };
 
 static void animate_ghost_buffer(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
@@ -1097,7 +911,9 @@ static void animate_ghost_buffer(struct wlr_scene_buffer *buffer, int x, int y, 
 	(void)y;
 	struct ghost_part *part = buffer->node.data;
 	struct ghost_frame *frame = data;
-	wlr_scene_buffer_set_opacity(buffer, opacity_mix(part->opacity, 0, frame->progress));
+	if (frame->fade) {
+		wlr_scene_buffer_set_opacity(buffer, opacity_mix(part->opacity, 0, frame->progress));
+	}
 	if (frame->scale != 1 && part->width > 0 && part->height > 0) {
 		wlr_scene_node_set_position(&buffer->node, (int)lround(part->x * frame->scale),
 			(int)lround(part->y * frame->scale));
@@ -1110,7 +926,7 @@ bool effects_frame(struct server *server, struct wlr_output *output, uint64_t no
 	if (server->ghost_layer == NULL) {
 		return false;
 	}
-	bool more = overview_frame(server, output, now);
+	bool more = false;
 	struct ghost *ghost, *next;
 	wl_list_for_each_safe(ghost, next, &server->ghosts, link) {
 		if (output != ghost->output) {
@@ -1124,7 +940,7 @@ bool effects_frame(struct server *server, struct wlr_output *output, uint64_t no
 		wlr_scene_node_set_position(&ghost->tree->node,
 			ghost->x + (int)lround(ghost->dx * progress),
 			ghost->y + (int)lround(ghost->dy * progress));
-		struct ghost_frame frame = {progress, 1 + (ghost->target_scale - 1) * progress};
+		struct ghost_frame frame = {progress, 1 + (ghost->target_scale - 1) * progress, ghost->fade};
 		wlr_scene_node_for_each_buffer(&ghost->tree->node, animate_ghost_buffer, &frame);
 		more = true;
 	}

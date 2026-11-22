@@ -230,13 +230,6 @@ xdotool key Return
 wait_log "$log/typed" '^focus returned$'
 echo 'PASS: Rofi receives keyboard focus, launches an application, and restores focus'
 
-# Select the existing terminal from an otherwise empty workspace.
-enters=$(grep -Ec "$enter" "$log/foot.log")
-xdotool key super+1
-xdotool key alt+Tab
-wait_log "$log/foot.log" "$enter" "$((enters + 1))"
-echo 'PASS: Alt+Tab selects a hidden window and activates its workspace'
-
 mako >"$log/mako.log" 2>&1 &
 pids+=("$!")
 for ((i=0; i<90; ++i)); do

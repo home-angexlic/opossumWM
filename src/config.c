@@ -198,7 +198,7 @@ static void theme_graphite(struct effect_options *effects) {
 	effects->animations[ANIM_OPEN].style = STYLE_FADE;
 	effects->animations[ANIM_OPEN].duration_ms = 150;
 	effects->animations[ANIM_CLOSE].style = STYLE_FADE;
-	effects->animations[ANIM_CLOSE].duration_ms = 110;
+	effects->animations[ANIM_CLOSE].duration_ms = 150;
 	effects->animations[ANIM_MOVE].duration_ms = 135;
 	effects->animations[ANIM_RESIZE].duration_ms = 150;
 	effects->animations[ANIM_WORKSPACE].duration_ms = 190;
@@ -233,7 +233,7 @@ static bool read_theme(toml_datum_t table, struct effect_options *effects) {
 			memcpy(effects->background, (float[4]){0.045f, 0.055f, 0.09f, 1}, sizeof(effects->background));
 			memcpy(effects->active_border, (float[4]){0.30f, 0.84f, 0.89f, 1}, sizeof(effects->active_border));
 			effects->animations[ANIM_OPEN].style = STYLE_POP;
-			effects->animations[ANIM_CLOSE].style = STYLE_FADE;
+			effects->animations[ANIM_CLOSE].style = STYLE_POP;
 			effects->animations[ANIM_SCRATCHPAD].style = STYLE_ZOOM;
 			effects->animations[ANIM_FOCUS].duration_ms = 140;
 		} else if (strcmp(preset.u.s, "graphite") == 0) {
@@ -365,18 +365,18 @@ static bool read_animation_options(toml_datum_t table, struct animation_settings
 }
 
 static bool read_animation_event(toml_datum_t value, const char *name,
-		struct animation_settings *settings, bool can_slide, bool can_scale, bool enabled, double speed) {
+		struct animation_settings *settings, bool can_slide, bool can_scale, bool *enabled, double *speed) {
 	toml_datum_t style = value;
 	if (value.type == TOML_TABLE) {
 		const char *fields = can_slide ? "enabled duration_ms speed easing stiffness damping style direction distance" :
 			"enabled duration_ms speed easing stiffness damping";
-		bool duration_set, event_enabled = true;
+		bool duration_set, event_enabled = *enabled;
 		if (!check_table(value, name, fields) ||
-				!read_animation_options(value, settings, &event_enabled, &duration_set, &speed) ||
+				!read_animation_options(value, settings, &event_enabled, &duration_set, speed) ||
 				(can_slide && !read_int(value, "distance", &settings->distance, 0, 512))) {
 			return false;
 		}
-		enabled = enabled && event_enabled;
+		*enabled = event_enabled;
 		style = toml_get(value, "style");
 		toml_datum_t direction = toml_get(value, "direction");
 		if (direction.type != TOML_UNKNOWN) {
@@ -398,7 +398,6 @@ static bool read_animation_event(toml_datum_t value, const char *name,
 				"expected slide, fade, zoom, pop, or scale" : "expected slide or fade");
 		}
 	}
-	settings->duration_ms = enabled ? (unsigned int)lround(settings->duration_ms / speed) : 0;
 	return true;
 }
 
@@ -413,7 +412,7 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 	double speed = 1;
 	struct animation_settings base = effects->animations[ANIM_OPEN];
 	if (!check_table(table, "animations", "enabled duration_ms speed easing stiffness damping "
-			"window_open window_close window_move window_resize workspace fullscreen maximize floating focus scratchpad "
+			"window window_open window_close window_move window_resize workspace fullscreen maximize floating focus scratchpad "
 			"launcher_open launcher_close") ||
 			!read_animation_options(table, &base, &enabled, &duration_set, &speed)) {
 		return false;
@@ -430,31 +429,43 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 		event->stiffness = base.stiffness;
 		event->damping = base.damping;
 		bool can_slide = i == ANIM_OPEN || i == ANIM_CLOSE || i == ANIM_WORKSPACE || i == ANIM_SCRATCHPAD;
-		if (!read_animation_event(toml_get(table, names[i]), names[i], event, can_slide,
-				can_slide && i != ANIM_WORKSPACE, enabled, speed)) {
+		bool event_enabled = true;
+		double event_speed = speed;
+		if ((i == ANIM_OPEN || i == ANIM_CLOSE) &&
+				!read_animation_event(toml_get(table, "window"), "window", event, true, true,
+					&event_enabled, &event_speed)) {
 			return false;
 		}
+		toml_datum_t value = toml_get(table, names[i]);
+		if (!read_animation_event(value, names[i], event, can_slide, can_slide, &event_enabled, &event_speed)) {
+			return false;
+		}
+		if (i == ANIM_WORKSPACE && (event->style == STYLE_POP || event->style == STYLE_SCALE)) {
+			return invalid(value, names[i], "expected slide, fade, or zoom");
+		}
+		event->duration_ms = enabled && event_enabled ? (unsigned int)lround(event->duration_ms / event_speed) : 0;
 	}
 	toml_datum_t open = toml_get(table, "launcher_open"), close = toml_get(table, "launcher_close");
 	effects->launcher_open_custom = open.type != TOML_UNKNOWN;
 	effects->launcher_close_custom = close.type != TOML_UNKNOWN;
-	if (effects->launcher_open_custom) {
-		struct animation_settings *event = &effects->animations[ANIM_LAUNCHER_OPEN];
+	for (enum animation_event i = ANIM_LAUNCHER_OPEN; i <= ANIM_LAUNCHER_CLOSE; ++i) {
+		bool opening = i == ANIM_LAUNCHER_OPEN;
+		toml_datum_t value = opening ? open : close;
+		if (value.type == TOML_UNKNOWN) {
+			continue;
+		}
+		struct animation_settings *event = &effects->animations[i];
 		unsigned int duration = event->duration_ms;
 		*event = base;
 		event->duration_ms = duration_set ? base.duration_ms : duration;
 		event->style = STYLE_FADE;
-		if (!read_animation_event(open, "launcher_open", event, true, false, enabled, speed)) {
+		bool event_enabled = true;
+		double event_speed = speed;
+		if (!read_animation_event(value, opening ? "launcher_open" : "launcher_close", event, true,
+				!opening, &event_enabled, &event_speed)) {
 			return false;
 		}
-	}
-	if (effects->launcher_close_custom) {
-		struct animation_settings *event = &effects->animations[ANIM_LAUNCHER_CLOSE];
-		unsigned int duration = event->duration_ms;
-		*event = base;
-		event->duration_ms = duration_set ? base.duration_ms : duration;
-		event->style = STYLE_FADE;
-		return read_animation_event(close, "launcher_close", event, true, true, enabled, speed);
+		event->duration_ms = enabled && event_enabled ? (unsigned int)lround(event->duration_ms / event_speed) : 0;
 	}
 	return true;
 }
@@ -511,7 +522,8 @@ static bool parse_trigger(struct binding *binding, const char *chord) {
 static bool parse_action(struct binding *binding, const char *name) {
 	static const struct { const char *name; enum binding_action action; } actions[] = {
 		{"none", BIND_NONE}, {"terminal", BIND_TERMINAL}, {"launcher", BIND_LAUNCHER},
-		{"window-overview", BIND_WINDOW_OVERVIEW}, {"focus-next", BIND_FOCUS_NEXT}, {"close", BIND_CLOSE}, {"cycle-layout", BIND_LAYOUT},
+		{"window-overview", BIND_NONE}, /* Legacy action. */
+		{"focus-next", BIND_FOCUS_NEXT}, {"close", BIND_CLOSE}, {"cycle-layout", BIND_LAYOUT},
 		{"toggle-floating", BIND_FLOAT}, {"fullscreen", BIND_FULLSCREEN}, {"maximize", BIND_MAXIMIZE},
 		{"scratchpad", BIND_SCRATCHPAD}, {"store-scratchpad", BIND_STORE_SCRATCHPAD},
 		{"quit", BIND_QUIT}, {"reload", BIND_RELOAD}, {"drag", BIND_DRAG}, {"drag-resize", BIND_DRAG_RESIZE},
@@ -624,10 +636,6 @@ static void default_bindings(struct config *config) {
 		set_binding(config, (struct binding){.modifiers = WLR_MODIFIER_LOGO | keys[i].extra,
 			.trigger = keys[i].trigger, .action = keys[i].action});
 	}
-	set_binding(config, (struct binding){.modifiers = WLR_MODIFIER_ALT,
-		.trigger = XKB_KEY_Tab, .action = BIND_WINDOW_OVERVIEW});
-	set_binding(config, (struct binding){.modifiers = WLR_MODIFIER_ALT | WLR_MODIFIER_SHIFT,
-		.trigger = XKB_KEY_Tab, .action = BIND_WINDOW_OVERVIEW});
 	for (int i = 0; i < WORKSPACE_COUNT; ++i) {
 		set_binding(config, (struct binding){.modifiers = WLR_MODIFIER_LOGO,
 			.trigger = XKB_KEY_1 + i, .action = BIND_WORKSPACE, .x = i});

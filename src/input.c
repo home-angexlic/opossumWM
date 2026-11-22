@@ -132,12 +132,6 @@ static bool execute_binding(struct server *server, const struct binding *binding
 	case BIND_EXEC: server_shell(binding->command); break;
 	case BIND_TERMINAL: desktop_terminal(false); break;
 	case BIND_LAUNCHER: desktop_launcher(false); break;
-	case BIND_WINDOW_OVERVIEW: {
-		uint32_t modifiers = binding_modifiers(wlr_seat_get_keyboard(server->seat));
-		view_overview_step(server, (modifiers & WLR_MODIFIER_SHIFT) != 0,
-			(modifiers & WLR_MODIFIER_ALT) != 0);
-		break;
-	}
 	case BIND_KEYBOARD_NEXT: cycle_keyboard_layout(server); break;
 	case BIND_FOCUS_NEXT: view_focus_next(server); break;
 	case BIND_CLOSE: view_close_focused(server); break;
@@ -204,33 +198,9 @@ static bool run_binding(struct input_keyboard *keyboard, uint32_t code) {
 	if (binding == NULL || binding->action == BIND_NONE) {
 		return false;
 	}
-	if (binding->action == BIND_WINDOW_OVERVIEW && server->focused_layer != NULL) {
-		return false;
-	}
 	/* Mark the press before an action can send a keyboard enter event. */
 	keyboard->consumed[code] = true;
 	return execute_binding(server, binding, NULL);
-}
-
-static bool overview_key(struct input_keyboard *keyboard, uint32_t code) {
-	struct server *server = keyboard->server;
-	if (server->overview_selected == NULL) {
-		return false;
-	}
-	keyboard->consumed[code] = true;
-	switch (code) {
-	case KEY_ESC: view_overview_finish(server, false); break;
-	case KEY_ENTER: case KEY_KPENTER: view_overview_finish(server, true); break;
-	case KEY_TAB:
-		view_overview_step(server, (binding_modifiers(keyboard->device) & WLR_MODIFIER_SHIFT) != 0, true);
-		break;
-	case KEY_LEFT: case KEY_UP: view_overview_step(server, true, true); break;
-	case KEY_RIGHT: case KEY_DOWN: view_overview_step(server, false, true); break;
-	default:
-		keyboard->consumed[code] = false;
-		return false;
-	}
-	return true;
 }
 
 static void handle_key(struct wl_listener *listener, void *data) {
@@ -244,10 +214,6 @@ static void handle_key(struct wl_listener *listener, void *data) {
 			if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED) {
 				keyboard->consumed[event->keycode] = false;
 			}
-			return;
-		}
-		if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
-				overview_key(keyboard, event->keycode)) {
 			return;
 		}
 		if (!server->locked && event->state == WL_KEYBOARD_KEY_STATE_PRESSED && run_binding(keyboard, event->keycode)) {
@@ -269,9 +235,6 @@ static void handle_modifiers(struct wl_listener *listener, void *data) {
 		return;
 	}
 	if (server->active_keyboard == keyboard) {
-		if (server->overview_hold_alt && !(binding_modifiers(keyboard->device) & WLR_MODIFIER_ALT)) {
-			view_overview_finish(server, true);
-		}
 		wlr_seat_keyboard_notify_modifiers(server->seat, &keyboard->device->modifiers);
 	}
 }
@@ -471,7 +434,7 @@ static void handle_new_constraint(struct wl_listener *listener, void *data) {
 }
 
 static void route_pointer(struct server *server, uint32_t time, bool moved) {
-	if (server->stopping || server->overview_selected != NULL || wl_list_empty(&server->pointers)) {
+	if (server->stopping || wl_list_empty(&server->pointers)) {
 		return;
 	}
 	if (moved) {
@@ -639,17 +602,6 @@ static void handle_button(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, button);
 	struct wlr_pointer_button_event *event = data;
 	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
-	if (server->overview_selected != NULL) {
-		if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
-			server->blocked_button = event->button;
-			if (event->button == BTN_LEFT) {
-				view_overview_click(server);
-			} else {
-				view_overview_finish(server, false);
-			}
-		}
-		return;
-	}
 	struct wlr_seat_pointer_state *pointer = &server->seat->pointer_state;
 	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		server->keyboard_monitor_selected = false;
@@ -675,6 +627,10 @@ static void handle_button(struct wl_listener *listener, void *data) {
 		if (!server->locked && binding != NULL && execute_binding(server, binding, view)) {
 			server->blocked_button = event->button;
 			wlr_seat_pointer_notify_clear_focus(server->seat);
+			if (server->split_drag_output != NULL) {
+				wlr_cursor_set_xcursor(server->cursor, server->cursor_theme,
+					server->split_drag_horizontal ? "col-resize" : "row-resize");
+			}
 			return;
 		}
 		if (view_blocks_input(view)) {
