@@ -25,16 +25,9 @@ if command -v waybar >/dev/null; then
     if [ ! -r "$config_dir/waybar/config" ] && [ ! -r "$config_dir/waybar/config.jsonc" ]; then
         set -- "$@" -c "$desktop_dir/waybar.jsonc"
     fi
-    if [ ! -r "$config_dir/waybar/style.css" ]; then
-        set -- "$@" -s "$desktop_dir/waybar.css"
-    fi
     "$@" &
 fi
 if command -v mako >/dev/null; then
-    if [ -r "$config_dir/mako/config" ]; then
-        mako &
-    else
-        mako --config "$desktop_dir/mako" &
-    fi
+    mako &
 fi
 exec opossumwm --terminal

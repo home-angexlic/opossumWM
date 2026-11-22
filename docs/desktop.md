@@ -12,7 +12,7 @@ For a local Meson build, run this from the repository root.
 
 ```sh
 ./build/opossumwm --nested --startup '
-  waybar -c examples/desktop/waybar.jsonc -s examples/desktop/waybar.css &
+  waybar -c examples/desktop/waybar.jsonc &
   mako &
   swaybg -c "#183728" &
   foot
@@ -33,7 +33,7 @@ The package installs an **opossumWM** entry in login managers that read `/usr/sh
 opossumwm-session
 ```
 
-Direct desktop startup exports the compositor's display details for D-Bus activation and opens Waybar, Mako, and Foot. XWayland starts on demand when installed. The packaged themes apply when the corresponding app has no user configuration. An executable `~/.config/opossumwm/autostart` replaces the default desktop commands in a direct session. Use the same path under `$XDG_CONFIG_HOME` if you set it.
+Direct desktop startup exports the compositor's display details for D-Bus activation and opens Waybar, Mako, and Foot. XWayland starts on demand when installed. Desktop apps load their own styles and user settings. Waybar uses the bundled workspace panel configuration when you have no Waybar configuration. An executable `~/.config/opossumwm/autostart` replaces the default desktop commands in a direct session. Use the same path under `$XDG_CONFIG_HOME` if you set it.
 
 **Super+Shift+Escape** exits the compositor. If a terminal or launcher fails to open, run `opossumwm --doctor` from the console. Use `WLR_RENDERER=pixman opossumwm` if the default renderer fails to initialize.
 

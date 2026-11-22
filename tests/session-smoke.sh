@@ -32,9 +32,9 @@ cleanup() {
 trap cleanup EXIT
 
 wait_log() {
-	local path=$1 pattern=$2
+	local path=$1 pattern=$2 count=${3:-1}
 	for ((i=0; i<125; ++i)); do
-		if grep -Eq -- "$pattern" "$path" 2>/dev/null; then return; fi
+		if [[ -f $path ]] && (( $(grep -Ec -- "$pattern" "$path" || true) >= count )); then return; fi
 		sleep .06
 	done
 	echo "Missing $pattern in $path" >&2
@@ -80,46 +80,20 @@ export WAYLAND_DISPLAY
 WAYLAND_DISPLAY=$(sed -n 's/^WAYLAND_DISPLAY=//p' "$log/stdout")
 host_windows=$(xdotool search --onlyvisible --class weston)
 window=${host_windows%%$'\n'*}
-assert_centered() {
-	local name=$1
-	for ((i=0; i<40; ++i)); do
-		grim -t ppm "$log/$name.ppm"
-		if python - "$log/$name.ppm" <<'PY'
-import sys
-from pathlib import Path
-
-magic, size, maximum, pixels = Path(sys.argv[1]).read_bytes().split(b"\n", 3)
-width, height = map(int, size.split())
-assert magic == b"P6" and maximum == b"255"
-color = bytes.fromhex("182131")
-points = [divmod(i // 3, width) for i in range(0, len(pixels), 3) if pixels[i:i+3] == color]
-if len(points) < 1000:
-    sys.exit(1)
-ys, xs = zip(*points)
-assert abs((min(xs) + max(xs) + 1) / 2 - width / 2) <= 3
-assert abs((min(ys) + max(ys) + 1) / 2 - height / 2) <= 24
-PY
-		then return; fi
-		sleep .08
-	done
-	echo "$name was not centered in the work area" >&2
-	return 1
-}
-
 xdotool windowfocus "$window" mousemove --window "$window" 540 410
 xdotool key super+shift+F9
 wait_log "$log/wm.log" 'Keyboard layout: Russian'
 wait_log "$log/wm.log" 'wl_keyboard#[0-9]+.modifiers\([0-9]+, [0-9]+, [0-9]+, [0-9]+, 1\)'
 xdotool key super+d
 wait_log "$log/wm.log" 'New layer surface launcher'
-assert_centered fuzzel-russian
+wait_log "$log/wm.log" 'zwlr_layer_surface_v1#[0-9]+.set_anchor\(0\)'
 xdotool key Escape
 xdotool key super+shift+F9
 wait_log "$log/wm.log" 'Keyboard layout: English'
 echo 'PASS: default session starts Foot and Waybar, and clients receive the configured keyboard group and repeat'
 
-xdotool mousemove --window "$window" 22 18 click 1
-assert_centered fuzzel
+xdotool mousemove --window "$window" 8 18 click 1
+wait_log "$log/wm.log" 'New layer surface launcher' 2
 xdotool key Escape
 if command -v wofi >/dev/null; then
 	mkdir "$log/wofi-only"
@@ -127,11 +101,18 @@ if command -v wofi >/dev/null; then
 	if command -v bwrap >/dev/null; then
 		ln -s "$(command -v bwrap)" "$log/wofi-only/bwrap"
 	fi
-	PATH="$log/wofi-only" "$wm" --launcher >"$log/wofi.log" 2>&1 &
+	PATH="$log/wofi-only" WAYLAND_DEBUG=client "$wm" --launcher >"$log/wofi.log" 2>&1 &
 	wofi_pid=$!
 	pids+=("$wofi_pid")
 	wait_log "$log/wm.log" 'New layer surface wofi'
-	assert_centered wofi
+	if grep -Eq 'zwlr_layer_surface_v1#[0-9]+.set_anchor\([1-9]' "$log/wofi.log"; then
+		echo "The default Wofi menu was not centered" >&2
+		exit 1
+	fi
+	if tr '\0' '\n' <"/proc/$wofi_pid/cmdline" | grep -x -- --style >/dev/null; then
+		echo "The Wofi fallback was launched with a stylesheet override" >&2
+		exit 1
+	fi
 	xdotool key Escape
 	wait "$wofi_pid" || test "$?" -eq 1
 	echo 'PASS: the Wofi fallback opens at the center as an overlay'

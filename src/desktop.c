@@ -42,14 +42,6 @@ static bool command_available(const char *command) {
 	}
 }
 
-static bool default_theme(const char *user_name, const char *bundled_path) {
-	char *user_path = config_user_path(user_name);
-	bool use_theme = (user_path == NULL || access(user_path, F_OK) != 0) &&
-		access(bundled_path, R_OK) == 0;
-	free(user_path);
-	return use_theme;
-}
-
 static bool start_client(char *const argv[], bool replace) {
 	if (!replace) {
 		return server_spawn(argv);
@@ -70,10 +62,6 @@ bool desktop_terminal(bool replace) {
 		wlr_log(WLR_ERROR, "Terminal %s is missing. Install Foot or set OPOSSUMWM_TERMINAL.", terminal);
 		return false;
 	}
-	if (strcmp(terminal, "foot") == 0 && default_theme("foot/foot.ini", OPOSSUMWM_DESKTOP_DIR "/foot.ini")) {
-		char *const themed[] = {terminal, "--config", OPOSSUMWM_DESKTOP_DIR "/foot.ini", NULL};
-		return start_client(themed, replace);
-	}
 	char *const command[] = {terminal, NULL};
 	return start_client(command, replace);
 }
@@ -81,19 +69,13 @@ bool desktop_terminal(bool replace) {
 bool desktop_launcher(bool replace) {
 	if (command_available("fuzzel")) {
 		char *const fuzzel[] = {"fuzzel", NULL};
-		char *const themed[] = {"fuzzel", "--config", OPOSSUMWM_DESKTOP_DIR "/fuzzel.ini", NULL};
-		if (start_client(default_theme("fuzzel/fuzzel.ini", OPOSSUMWM_DESKTOP_DIR "/fuzzel.ini") ?
-				themed : fuzzel, replace)) {
+		if (start_client(fuzzel, replace)) {
 			return true;
 		}
 	}
 	if (command_available("wofi")) {
-		char *const wofi[] = {"wofi", "--show", "drun", "--location", "center", NULL};
-		char *const themed[] = {"wofi", "--show", "drun", "--location", "center",
-			"--width", "460", "--height", "280", "--hide-scroll",
-			"--style", OPOSSUMWM_DESKTOP_DIR "/wofi.css", NULL};
-		return start_client(default_theme("wofi/style.css", OPOSSUMWM_DESKTOP_DIR "/wofi.css") ?
-			themed : wofi, replace);
+		char *const wofi[] = {"wofi", "--show", "drun", NULL};
+		return start_client(wofi, replace);
 	}
 	wlr_log(WLR_ERROR, "No application launcher is available. Install fuzzel or wofi.");
 	return false;

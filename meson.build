@@ -92,8 +92,7 @@ install_data('vendor/tomlc17/LICENSE', rename: 'tomlc17.LICENSE',
 install_data('protocol/wlr-layer-shell-unstable-v1.xml',
   install_dir: get_option('datadir') / 'licenses' / 'opossumwm')
 install_data('examples/config.toml', install_dir: get_option('datadir') / 'opossumwm')
-install_data('examples/desktop/waybar.jsonc', 'examples/desktop/waybar.css',
-  'examples/desktop/fuzzel.ini', 'examples/desktop/wofi.css', 'examples/desktop/foot.ini', 'examples/desktop/mako',
+install_data('examples/desktop/waybar.jsonc',
   install_dir: desktop_dir)
 install_data('examples/desktop/autostart', install_dir: desktop_dir,
   install_mode: 'rwxr-xr-x')

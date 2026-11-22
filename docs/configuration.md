@@ -130,7 +130,7 @@ scratchpad = "scale"
 "Super+left" = "none"
 ```
 
-Use `Super`, `Shift`, `Ctrl`, and `Alt` with XKB key names such as `Return`, `space`, or `Left`. Mouse buttons are `left`, `right`, `middle`, `back`, and `forward`. Unspecified shortcuts retain their defaults. `none` removes an inherited shortcut. `exec:COMMAND` runs through `/bin/sh` on the compositor's Wayland display. The `launcher` action starts Fuzzel, with a centered Wofi fallback. To use Rofi, set `"Super+D" = "exec:rofi -show drun -location 0"`.
+Use `Super`, `Shift`, `Ctrl`, and `Alt` with XKB key names such as `Return`, `space`, or `Left`. Mouse buttons are `left`, `right`, `middle`, `back`, and `forward`. Unspecified shortcuts retain their defaults. `none` removes an inherited shortcut. `exec:COMMAND` runs through `/bin/sh` on the compositor's Wayland display. The `launcher` action starts Fuzzel, with a centered Wofi fallback. To use Rofi, set `"Super+D" = "exec:rofi -show drun"`.
 
 Other actions are `terminal`, `focus-next`, `close`, `cycle-layout`, `toggle-floating`, `fullscreen`, `maximize`, `scratchpad`, `store-scratchpad`, `keyboard-next`, `quit`, and `reload`. Use `workspace:1` through `workspace:9` to switch workspaces on the monitor under the pointer, or on the monitor selected with `focus-monitor-prev` or `focus-monitor-next` until the next pointer movement or click. Use `send:1` through `send:9` to move the focused window to a workspace on its current monitor. `promote-to-master` places the focused tile first in dwindle or master-stack. `master-count-increase` and `master-count-decrease` change the master count. Use `focus:left`, `move:left`, or `resize:left` with any of the four directions. `drag` and `drag-resize` are mouse actions for floating windows.
 

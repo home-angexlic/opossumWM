@@ -183,7 +183,7 @@ CHOOSER
 	wait "$overlay_pid" "$shared_pid" || true
 fi
 
-WAYLAND_DEBUG=client waybar -c "$examples/waybar.jsonc" -s "$examples/waybar.css" >"$log/bar.log" 2>&1 &
+WAYLAND_DEBUG=client waybar -c "$examples/waybar.jsonc" >"$log/bar.log" 2>&1 &
 bar_pid=$!
 pids+=("$bar_pid")
 wait_log "$log/bar.log" 'ext_workspace_handle_v1#[0-9]+.name\("9"\)'
@@ -191,7 +191,7 @@ wait_log "$log/foot.log" 'xdg_toplevel#[0-9]+.configure\(1084, 686,'
 enter='wl_keyboard#[0-9]+.enter\('
 xdotool key super+shift+2
 wait_log "$log/foot.log" 'wl_keyboard#[0-9]+.leave\('
-xdotool mousemove --window "$window" 94 18 click 1
+xdotool mousemove --window "$window" 52 18 click 1
 wait_log "$log/bar.log" 'ext_workspace_handle_v1#[0-9]+.activate\('
 wait_log "$log/foot.log" "$enter" 2
 xdotool mousemove --window "$window" 540 400
@@ -237,7 +237,7 @@ assert (magic, dimensions, depth) == (b"P6", b"1100 740", b"255")
 assert len(pixels) == 1100 * 740 * 3
 pixel = lambda x, y: pixels[3 * (1100 * y + x):3 * (1100 * y + x + 1)]
 assert pixel(490, 600) == bytes.fromhex("183728")
-assert pixel(490, 12) == bytes.fromhex("151b26")
+assert pixel(490, 12) != bytes.fromhex("183728"), "Waybar pixels were not captured"
 assert pixel(1050, 65) != bytes.fromhex("183728"), "Notification pixels were not captured"
 PY
 WAYLAND_DEBUG=client slurp >"$log/region" 2>"$log/slurp.log" &
