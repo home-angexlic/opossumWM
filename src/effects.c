@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <math.h>
+#include <stdio.h>
+#include <pango/pangocairo.h>
 #include <drm_fourcc.h>
 #include <stdlib.h>
 #include <string.h>
@@ -152,6 +154,81 @@ static struct effect_texture *texture_create(int width, int height) {
 		wlr_buffer_init(&texture->base, &texture_impl, width, height);
 	}
 	return texture;
+}
+
+static void overview_label(cairo_t *cr, PangoLayout *layout, const char *text,
+		int x, int y, int width, double brightness) {
+	char *valid = g_utf8_make_valid(text, -1);
+	pango_layout_set_text(layout, valid, -1);
+	g_free(valid);
+	pango_layout_set_width(layout, width * PANGO_SCALE);
+	cairo_set_source_rgb(cr, brightness, brightness, brightness);
+	cairo_move_to(cr, x, y);
+	pango_cairo_show_layout(cr, layout);
+}
+
+void effects_overview_draw(struct server *server, struct wlr_box bounds,
+		const struct overview_row *rows, size_t count, size_t selected) {
+	int width = bounds.width - 32;
+	if (width > 500) {
+		width = 500;
+	}
+	int height = (int)count * 52 + 24;
+	if (width < 120 || height > bounds.height) {
+		return;
+	}
+	struct effect_texture *texture = texture_create(width, height);
+	if (texture == NULL) {
+		return;
+	}
+	cairo_surface_t *surface = cairo_image_surface_create_for_data(
+		(unsigned char *)texture->pixels, CAIRO_FORMAT_ARGB32, width, height, width * 4);
+	cairo_t *cr = cairo_create(surface);
+	cairo_set_source_rgb(cr, 0.09, 0.10, 0.12);
+	cairo_paint(cr);
+	PangoLayout *layout = pango_cairo_create_layout(cr);
+	pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+	pango_layout_set_single_paragraph_mode(layout, true);
+	PangoFontDescription *title_font = pango_font_description_from_string("Sans Medium 11");
+	PangoFontDescription *detail_font = pango_font_description_from_string("Sans 9");
+	for (size_t i = 0; i < count; ++i) {
+		int y = 12 + (int)i * 52;
+		if (i == selected) {
+			cairo_set_source_rgb(cr, 0.19, 0.23, 0.31);
+			cairo_rectangle(cr, 10, y, width - 20, 48);
+			cairo_fill(cr);
+			const float *accent = server->config.effects.active_border;
+			cairo_set_source_rgb(cr, accent[0], accent[1], accent[2]);
+			cairo_rectangle(cr, 10, y + 9, 3, 30);
+			cairo_fill(cr);
+		}
+		pango_layout_set_font_description(layout, title_font);
+		overview_label(cr, layout, rows[i].title, 24, y + 5, width - 48, 0.96);
+		char detail[160];
+		snprintf(detail, sizeof(detail), "Workspace %u  ·  %s", rows[i].workspace, rows[i].app_id);
+		pango_layout_set_font_description(layout, detail_font);
+		overview_label(cr, layout, detail, 24, y + 27, width - 48, 0.72);
+	}
+	pango_font_description_free(detail_font);
+	pango_font_description_free(title_font);
+	g_object_unref(layout);
+	cairo_destroy(cr);
+	cairo_surface_finish(surface);
+	cairo_surface_destroy(surface);
+	if (server->overview_panel == NULL) {
+		server->overview_panel = wlr_scene_buffer_create(server->desktop_layer, &texture->base);
+		if (server->overview_panel != NULL) {
+			server->overview_panel->point_accepts_input = ignore_input;
+		}
+	} else {
+		wlr_scene_buffer_set_buffer(server->overview_panel, &texture->base);
+	}
+	wlr_buffer_drop(&texture->base);
+	if (server->overview_panel != NULL) {
+		wlr_scene_node_set_position(&server->overview_panel->node,
+			bounds.x + (bounds.width - width) / 2, bounds.y + (bounds.height - height) / 2);
+		wlr_scene_node_raise_to_top(&server->overview_panel->node);
+	}
 }
 
 #ifndef OPOSSUMWM_SCENEFX
@@ -666,6 +743,7 @@ struct surface_style {
 	float opacity;
 	bool rescale;
 	double scale;
+	int root_x, root_y;
 #ifdef OPOSSUMWM_SCENEFX
 	int radius;
 	int width, height;
@@ -674,6 +752,8 @@ struct surface_style {
 
 static void style_buffer(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
 	struct surface_style *style = data;
+	x -= style->root_x;
+	y -= style->root_y;
 	if (style->rescale) {
 		int old_x = buffer->node.x, old_y = buffer->node.y;
 		scale_surface(buffer, x, y, &style->scale);
@@ -707,6 +787,7 @@ static void update_surface_buffers(const struct effect_options *options, struct 
 	}
 	struct surface_style style = {
 		.opacity = opacity * life, .rescale = rescale, .scale = scale,
+		.root_x = content->node.x, .root_y = content->node.y,
 		.radius = corner_radius(options, geometry, framed),
 		.width = geometry.width,
 		.height = geometry.height,
@@ -714,7 +795,10 @@ static void update_surface_buffers(const struct effect_options *options, struct 
 #else
 	(void)geometry;
 	(void)floating;
-	struct surface_style style = {.opacity = opacity * life, .rescale = rescale, .scale = scale};
+	struct surface_style style = {
+		.opacity = opacity * life, .rescale = rescale, .scale = scale,
+		.root_x = content->node.x, .root_y = content->node.y,
+	};
 #endif
 	wlr_scene_node_for_each_buffer(&content->node, style_buffer, &style);
 }

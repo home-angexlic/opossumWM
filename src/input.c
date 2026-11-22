@@ -1,4 +1,10 @@
 /* SPDX-License-Identifier: MIT */
+#include <math.h>
+#include <wlr/types/wlr_pointer_constraints_v1.h>
+#include <wlr/util/region.h>
+#include <wlr/types/wlr_primary_selection.h>
+#include <wlr/types/wlr_primary_selection_v1.h>
+#include <wlr/types/wlr_relative_pointer_v1.h>
 #include <linux/input-event-codes.h>
 #include <stdlib.h>
 #include <string.h>
@@ -126,11 +132,12 @@ static bool execute_binding(struct server *server, const struct binding *binding
 	case BIND_EXEC: server_shell(binding->command); break;
 	case BIND_TERMINAL: desktop_terminal(false); break;
 	case BIND_LAUNCHER: desktop_launcher(false); break;
-	case BIND_WINDOW_OVERVIEW:
-		if (server->focused_layer == NULL) {
-			desktop_window_overview();
-		}
+	case BIND_WINDOW_OVERVIEW: {
+		uint32_t modifiers = binding_modifiers(wlr_seat_get_keyboard(server->seat));
+		view_overview_step(server, (modifiers & WLR_MODIFIER_SHIFT) != 0,
+			(modifiers & WLR_MODIFIER_ALT) != 0);
 		break;
+	}
 	case BIND_KEYBOARD_NEXT: cycle_keyboard_layout(server); break;
 	case BIND_FOCUS_NEXT: view_focus_next(server); break;
 	case BIND_CLOSE: view_close_focused(server); break;
@@ -158,6 +165,11 @@ static bool execute_binding(struct server *server, const struct binding *binding
 			binding->action == BIND_RESIZE);
 		break;
 	case BIND_DRAG:
+		if (view_start_split_drag(server, view)) {
+			return true;
+		}
+		/* A grab away from the divider moves the window. */
+		/* fall through */
 	case BIND_DRAG_RESIZE:
 		return view != NULL && view_start_drag(view, binding->action == BIND_DRAG_RESIZE ?
 			WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM : 0, binding->action == BIND_DRAG);
@@ -202,6 +214,27 @@ static bool run_binding(struct input_keyboard *keyboard, uint32_t code) {
 	return execute_binding(server, binding, NULL);
 }
 
+static bool overview_key(struct input_keyboard *keyboard, uint32_t code) {
+	struct server *server = keyboard->server;
+	if (server->overview_selected == NULL) {
+		return false;
+	}
+	keyboard->consumed[code] = true;
+	switch (code) {
+	case KEY_ESC: view_overview_finish(server, false); break;
+	case KEY_ENTER: case KEY_KPENTER: view_overview_finish(server, true); break;
+	case KEY_TAB:
+		view_overview_step(server, (binding_modifiers(keyboard->device) & WLR_MODIFIER_SHIFT) != 0, true);
+		break;
+	case KEY_LEFT: case KEY_UP: view_overview_step(server, true, true); break;
+	case KEY_RIGHT: case KEY_DOWN: view_overview_step(server, false, true); break;
+	default:
+		keyboard->consumed[code] = false;
+		return false;
+	}
+	return true;
+}
+
 static void handle_key(struct wl_listener *listener, void *data) {
 	struct input_keyboard *keyboard = wl_container_of(listener, keyboard, key);
 	struct wlr_keyboard_key_event *event = data;
@@ -213,6 +246,10 @@ static void handle_key(struct wl_listener *listener, void *data) {
 			if (event->state == WL_KEYBOARD_KEY_STATE_RELEASED) {
 				keyboard->consumed[event->keycode] = false;
 			}
+			return;
+		}
+		if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
+				overview_key(keyboard, event->keycode)) {
 			return;
 		}
 		if (!server->locked && event->state == WL_KEYBOARD_KEY_STATE_PRESSED && run_binding(keyboard, event->keycode)) {
@@ -234,6 +271,9 @@ static void handle_modifiers(struct wl_listener *listener, void *data) {
 		return;
 	}
 	if (server->active_keyboard == keyboard) {
+		if (server->overview_hold_alt && !(binding_modifiers(keyboard->device) & WLR_MODIFIER_ALT)) {
+			view_overview_finish(server, true);
+		}
 		wlr_seat_keyboard_notify_modifiers(server->seat, &keyboard->device->modifiers);
 	}
 }
@@ -393,12 +433,55 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void handle_constraint_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct server *server = wl_container_of(listener, server, active_constraint_destroy);
+	wl_list_remove(&server->active_constraint_destroy.link);
+	server->active_constraint = NULL;
+}
+
+static void update_pointer_constraint(struct server *server, struct wlr_surface *surface, double sx, double sy) {
+	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(server->seat);
+	struct wlr_pointer_constraint_v1 *constraint = NULL;
+	if (!server->locked && !(binding_modifiers(keyboard) & WLR_MODIFIER_LOGO) && surface != NULL) {
+		constraint = wlr_pointer_constraints_v1_constraint_for_surface(server->pointer_constraints, surface, server->seat);
+		if (constraint != NULL && constraint != server->active_constraint &&
+				!pixman_region32_contains_point(&constraint->region, floor(sx), floor(sy), NULL)) {
+			constraint = NULL;
+		}
+	}
+	if (constraint == server->active_constraint) {
+		return;
+	}
+	if (server->active_constraint != NULL) {
+		struct wlr_pointer_constraint_v1 *previous = server->active_constraint;
+		handle_constraint_destroy(&server->active_constraint_destroy, NULL);
+		wlr_pointer_constraint_v1_send_deactivated(previous);
+	}
+	if (constraint != NULL) {
+		server->active_constraint = constraint;
+		listen_for(&constraint->events.destroy, &server->active_constraint_destroy, handle_constraint_destroy);
+		wlr_pointer_constraint_v1_send_activated(constraint);
+	}
+}
+
+static void handle_new_constraint(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct server *server = wl_container_of(listener, server, new_pointer_constraint);
+	struct wlr_seat_pointer_state *pointer = &server->seat->pointer_state;
+	update_pointer_constraint(server, pointer->focused_surface, pointer->sx, pointer->sy);
+}
+
 static void route_pointer(struct server *server, uint32_t time, bool moved) {
-	if (server->stopping || wl_list_empty(&server->pointers)) {
+	if (server->stopping || server->overview_selected != NULL || wl_list_empty(&server->pointers)) {
 		return;
 	}
 	if (moved) {
 		server->keyboard_monitor_selected = false;
+	}
+	if (server->split_drag_output != NULL) {
+		view_split_drag_motion(server);
+		return;
 	}
 	if (server->drag_view != NULL) {
 		view_drag_motion(server);
@@ -432,6 +515,7 @@ static void route_pointer(struct server *server, uint32_t time, bool moved) {
 	} else {
 		wlr_seat_pointer_notify_enter(server->seat, surface, sx, sy);
 		wlr_seat_pointer_notify_motion(server->seat, time, sx, sy);
+		update_pointer_constraint(server, surface, sx, sy);
 	}
 }
 
@@ -464,15 +548,75 @@ void input_refresh_pointer(struct server *server) {
 	}
 }
 
+static void confine_fullscreen_cursor(struct server *server) {
+	struct wlr_box bounds;
+	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(server->seat);
+	if ((binding_modifiers(keyboard) & WLR_MODIFIER_LOGO) ||
+			!view_fullscreen_cursor_box(server, &bounds)) {
+		return;
+	}
+	double x = fmin(fmax(server->cursor->x, bounds.x), bounds.x + bounds.width - 1);
+	double y = fmin(fmax(server->cursor->y, bounds.y), bounds.y + bounds.height - 1);
+	if (x != server->cursor->x || y != server->cursor->y) {
+		wlr_cursor_warp_closest(server->cursor, NULL, x, y);
+	}
+}
+
+static bool apply_pointer_constraint(struct server *server, double x, double y) {
+	struct wlr_pointer_constraint_v1 *constraint = server->active_constraint;
+	if (constraint == NULL) {
+		return false;
+	}
+	if (binding_modifiers(wlr_seat_get_keyboard(server->seat)) & WLR_MODIFIER_LOGO) {
+		update_pointer_constraint(server, NULL, 0, 0);
+		return false;
+	}
+	if (constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED) {
+		wlr_cursor_warp_closest(server->cursor, NULL, x, y);
+		return true;
+	}
+	double nx = server->cursor->x, ny = server->cursor->y;
+	double x1, y1, x2, y2, sx, sy;
+	struct wlr_surface *surface;
+	struct view *view = view_at(server, x, y, &surface, &sx, &sy);
+	if (!view_surface_coords(view, constraint->surface, x, y, &x1, &y1) ||
+			!view_surface_coords(view, constraint->surface, nx, ny, &x2, &y2)) {
+		x1 = server->seat->pointer_state.sx;
+		y1 = server->seat->pointer_state.sy;
+		x2 = x1 + nx - x;
+		y2 = y1 + ny - y;
+	}
+	if (!wlr_region_confine(&constraint->region, x1, y1, x2, y2, &sx, &sy)) {
+		wlr_cursor_warp_closest(server->cursor, NULL, x, y);
+		return false;
+	}
+	if (sx != x2 || sy != y2) {
+		double fraction_x = x2 == x1 ? 0 : (sx - x1) / (x2 - x1);
+		double fraction_y = y2 == y1 ? 0 : (sy - y1) / (y2 - y1);
+		wlr_cursor_warp_closest(server->cursor, NULL, x + (nx - x) * fraction_x, y + (ny - y) * fraction_y);
+	}
+	return false;
+}
+
 static void handle_motion(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, motion);
 	struct wlr_pointer_motion_event *event = data;
+	if (!server->locked) {
+		wlr_relative_pointer_manager_v1_send_relative_motion(server->relative_pointer, server->seat,
+			(uint64_t)event->time_msec * 1000, event->delta_x, event->delta_y,
+			event->unaccel_dx, event->unaccel_dy);
+	}
 	/* The nested backend supplies absolute motion for the same host movement. */
 	if (wlr_input_device_is_wl(&event->pointer->base)) {
 		return;
 	}
 	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
+	double x = server->cursor->x, y = server->cursor->y;
 	wlr_cursor_move(server->cursor, &event->pointer->base, event->delta_x, event->delta_y);
+	if (apply_pointer_constraint(server, x, y)) {
+		return;
+	}
+	confine_fullscreen_cursor(server);
 	route_pointer(server, event->time_msec, true);
 }
 
@@ -480,7 +624,12 @@ static void handle_absolute_motion(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, motion_absolute);
 	struct wlr_pointer_motion_absolute_event *event = data;
 	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
+	double x = server->cursor->x, y = server->cursor->y;
 	wlr_cursor_warp_absolute(server->cursor, &event->pointer->base, event->x, event->y);
+	if (apply_pointer_constraint(server, x, y)) {
+		return;
+	}
+	confine_fullscreen_cursor(server);
 	route_pointer(server, event->time_msec, true);
 }
 
@@ -488,6 +637,13 @@ static void handle_button(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, button);
 	struct wlr_pointer_button_event *event = data;
 	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
+	if (server->overview_selected != NULL) {
+		if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+			server->blocked_button = event->button;
+			view_overview_finish(server, false);
+		}
+		return;
+	}
 	struct wlr_seat_pointer_state *pointer = &server->seat->pointer_state;
 	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
 		server->keyboard_monitor_selected = false;
@@ -560,8 +716,9 @@ static void handle_frame(struct wl_listener *listener, void *data) {
 }
 
 static void handle_pointer_focus(struct wl_listener *listener, void *data) {
-	(void)data;
 	struct server *server = wl_container_of(listener, server, pointer_focus);
+	struct wlr_seat_pointer_focus_change_event *event = data;
+	update_pointer_constraint(server, event->new_surface, event->sx, event->sy);
 	server->pointer_view = NULL;
 	server->pointer_grab = false;
 	wlr_cursor_set_xcursor(server->cursor, server->cursor_theme, "default");
@@ -584,6 +741,14 @@ static void handle_request_selection(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void handle_request_primary_selection(struct wl_listener *listener, void *data) {
+	struct server *server = wl_container_of(listener, server, request_primary_selection);
+	struct wlr_seat_request_set_primary_selection_event *event = data;
+	if (!server->locked) {
+		wlr_seat_set_primary_selection(server->seat, event->source, event->serial);
+	}
+}
+
 bool input_init(struct server *server) {
 	wl_list_init(&server->keyboards);
 	wl_list_init(&server->pointers);
@@ -594,9 +759,17 @@ bool input_init(struct server *server) {
 		wlr_log(WLR_ERROR, "Could not create the input seat and cursor");
 		return false;
 	}
+	server->relative_pointer = wlr_relative_pointer_manager_v1_create(server->display);
+	server->pointer_constraints = wlr_pointer_constraints_v1_create(server->display);
+	if (server->pointer_constraints == NULL || server->relative_pointer == NULL || wlr_primary_selection_v1_device_manager_create(server->display) == NULL) {
+		wlr_log(WLR_ERROR, "Could not initialize relative pointer or primary selection");
+		return false;
+	}
 	wlr_cursor_attach_output_layout(server->cursor, server->output_layout);
 	wlr_cursor_set_xcursor(server->cursor, server->cursor_theme, "default");
 
+	listen_for(&server->pointer_constraints->events.new_constraint, &server->new_pointer_constraint,
+		handle_new_constraint);
 	listen_for(&server->cursor->events.motion, &server->motion, handle_motion);
 	listen_for(&server->cursor->events.motion_absolute, &server->motion_absolute, handle_absolute_motion);
 	listen_for(&server->cursor->events.button, &server->button, handle_button);
@@ -605,6 +778,8 @@ bool input_init(struct server *server) {
 	listen_for(&server->seat->pointer_state.events.focus_change, &server->pointer_focus, handle_pointer_focus);
 	listen_for(&server->seat->events.request_set_cursor, &server->request_cursor, handle_request_cursor);
 	listen_for(&server->seat->events.request_set_selection, &server->request_selection, handle_request_selection);
+	listen_for(&server->seat->events.request_set_primary_selection, &server->request_primary_selection,
+		handle_request_primary_selection);
 	listen_for(&server->backend->events.new_input, &server->new_input, handle_new_input);
 	return true;
 }
@@ -614,6 +789,8 @@ void input_finish(struct server *server) {
 		wl_event_source_remove(server->pointer_refresh);
 	}
 	if (server->motion.notify != NULL) {
+		wl_list_remove(&server->new_pointer_constraint.link);
+		update_pointer_constraint(server, NULL, 0, 0);
 		wl_list_remove(&server->motion.link);
 		wl_list_remove(&server->motion_absolute.link);
 		wl_list_remove(&server->button.link);
@@ -622,6 +799,7 @@ void input_finish(struct server *server) {
 		wl_list_remove(&server->pointer_focus.link);
 		wl_list_remove(&server->request_cursor.link);
 		wl_list_remove(&server->request_selection.link);
+		wl_list_remove(&server->request_primary_selection.link);
 	}
 	if (server->cursor != NULL) {
 		wlr_cursor_destroy(server->cursor);

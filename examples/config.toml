@@ -7,6 +7,7 @@
 # gaps_inner = 8
 # gaps_outer = 8
 # gaps_single = 4                # Optional outer gap when there is one tile
+# fullscreen_confine = true      # Hold Super to move past the fullscreen output
 # focus = "pointer"              # Set "click" to focus with mouse clicks
 # client_titlebars = false       # Compatible Wayland apps hide title bars by default
 # master_count = 1               # Starting number of master tiles

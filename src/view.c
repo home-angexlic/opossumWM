@@ -30,7 +30,7 @@ enum view_mode {
 };
 
 struct view {
-	struct wl_list link;
+	struct wl_list link, overview_link;
 	struct server *server;
 	struct wlr_xdg_toplevel *toplevel;
 	struct wlr_surface *surface;
@@ -43,6 +43,7 @@ struct view {
 	bool unmanaged;
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_tree *content;
+	struct wlr_scene_rect *fullscreen_backdrop;
 	struct capture_window *capture;
 	struct wlr_foreign_toplevel_handle_v1 *overview_handle;
 	struct wl_listener overview_activate;
@@ -350,8 +351,43 @@ static void activate_view(struct view *view, bool active) {
 
 static void style_view(struct view *view) {
 	struct wlr_box geometry = content_geometry(view);
+	double scale = view->visual.scale;
+	int x = 0, y = 0;
+	if (view->mode == VIEW_FULLSCREEN) {
+		geometry = view->toplevel != NULL ? view->toplevel->base->geometry :
+			(struct wlr_box){0, 0, view->surface->current.width, view->surface->current.height};
+		if (!wlr_box_empty(&geometry)) {
+			double fit = fmin((double)view->visual.box.width / geometry.width,
+				(double)view->visual.box.height / geometry.height);
+			if (fit > 0) {
+				x = lround((view->visual.box.width - geometry.width * fit) * scale / 2);
+				y = lround((view->visual.box.height - geometry.height * fit) * scale / 2);
+				scale *= fit;
+			}
+		}
+	}
+	if ((x != 0 || y != 0) && view->fullscreen_backdrop == NULL) {
+		view->fullscreen_backdrop = wlr_scene_rect_create(view->tree, 0, 0, (float[4]){0, 0, 0, 1});
+		if (view->fullscreen_backdrop != NULL) {
+#ifdef OPOSSUMWM_SCENEFX
+			view->fullscreen_backdrop->accepts_input = false;
+#endif
+			wlr_scene_node_place_below(&view->fullscreen_backdrop->node, &view->content->node);
+		}
+	}
+	if (view->fullscreen_backdrop != NULL) {
+		if (x == 0 && y == 0) {
+			wlr_scene_node_destroy(&view->fullscreen_backdrop->node);
+			view->fullscreen_backdrop = NULL;
+		} else {
+			wlr_scene_rect_set_size(view->fullscreen_backdrop,
+				lround(view->visual.box.width * view->visual.scale),
+				lround(view->visual.box.height * view->visual.scale));
+		}
+	}
+	wlr_scene_node_set_position(&view->content->node, x, y);
 	effects_window_update(view->server, &view->style, view->content, geometry,
-		view->visual.scale, view->visual.opacity, view->focus_mix, view->opacity,
+		scale, view->visual.opacity, view->focus_mix, view->opacity,
 		view->mode != VIEW_FULLSCREEN, view->mode == VIEW_NORMAL && view->floating, view->border,
 		view->mode == VIEW_NORMAL && !view->floating);
 }
@@ -445,7 +481,8 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 		event = view->reveal_event;
 	}
 	const struct animation_settings *settings = &server->config.effects.animations[event];
-	if (!visible(view) || !changed || server->drag_view == view || settings->duration_ms == 0) {
+	if (!visible(view) || !changed || server->drag_view == view ||
+			server->split_drag_output == view->output || settings->duration_ms == 0) {
 		if (view->motion.duration == 0 || !visible(view) || server->drag_view == view || changed) {
 			view->motion.duration = 0;
 			apply_visual(view, target);
@@ -533,7 +570,8 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 }
 
 void view_focus(struct server *server, struct view *view) {
-	if (server->stopping || server->locked || server->focused_layer != NULL || (view != NULL && !visible(view))) {
+	if (server->stopping || server->locked || server->overview_selected != NULL ||
+			server->focused_layer != NULL || (view != NULL && !visible(view))) {
 		return;
 	}
 	if (view != NULL) {
@@ -554,6 +592,10 @@ void view_focus(struct server *server, struct view *view) {
 		}
 		server->focused_view = view;
 		if (view != NULL) {
+			if (server->overview_selected == NULL) {
+				wl_list_remove(&view->overview_link);
+				wl_list_insert(&server->overview_windows, &view->overview_link);
+			}
 			raise_with_dialogs(view, 0);
 			activate_view(view, true);
 			animate_focus(view, true);
@@ -943,6 +985,12 @@ void view_output_removed(struct output *output) {
 	struct server *server = output->server;
 	struct wlr_output *device = output->device;
 	effects_clear_snapshots(server, device);
+	if (server->overview_output == device) {
+		view_overview_finish(server, false);
+	}
+	if (server->split_drag_output == device) {
+		view_end_drag(server, false);
+	}
 	if (server->shell == NULL || server->stopping) {
 		return;
 	}
@@ -1051,7 +1099,8 @@ static void switch_workspace(struct output *output, unsigned int index, bool foc
 		finish_reflow(server);
 		return;
 	}
-	if (!carry_drag && drag != NULL && drag->output == output->device) {
+	if (server->split_drag_output == output->device ||
+			(!carry_drag && drag != NULL && drag->output == output->device)) {
 		view_end_drag(server, false);
 	}
 	const struct animation_settings *settings = &server->config.effects.animations[ANIM_WORKSPACE];
@@ -1377,6 +1426,78 @@ void view_direction(struct server *server, int dx, int dy, bool move, bool resiz
 	reflow(server, resize ? ANIM_RESIZE : ANIM_MOVE);
 }
 
+bool view_fullscreen_cursor_box(struct server *server, struct wlr_box *box) {
+	struct view *view = server->focused_view;
+	if (!server->config.fullscreen_confine || server->locked || server->focused_layer != NULL ||
+			!visible(view) || view->mode != VIEW_FULLSCREEN || view->output == NULL) {
+		return false;
+	}
+	wlr_output_layout_get_box(server->output_layout, view->output, box);
+	return !wlr_box_empty(box);
+}
+
+bool view_start_split_drag(struct server *server, struct view *hit) {
+	if (hit != NULL && (hit->floating || hit->mode != VIEW_NORMAL || view_blocks_input(hit))) {
+		return false;
+	}
+	struct wlr_output *device = wlr_output_layout_output_at(server->output_layout,
+		server->cursor->x, server->cursor->y);
+	struct output *output = output_find(server, device);
+	if (output == NULL || server->drag_view != NULL || server->split_drag_output != NULL) {
+		return false;
+	}
+	struct workspace *workspace = &output->workspaces[output->workspace];
+	size_t tiles = 0;
+	struct view *view;
+	wl_list_for_each(view, &server->views, link) {
+		if (on_workspace(view, output) && visible(view) && !view->floating && view->mode == VIEW_NORMAL) {
+			tiles++;
+		}
+	}
+	if (tiles < 2 || workspace->layout == LAYOUT_MONOCLE ||
+			(workspace->layout == LAYOUT_MASTER &&
+			 (workspace->master_count == 0 || (size_t)workspace->master_count >= tiles))) {
+		return false;
+	}
+	struct wlr_box area;
+	output_usable_box(server, device, &area);
+	struct wlr_box inner = layout_inset(area, server->config.gaps_outer);
+	bool horizontal = workspace->layout == LAYOUT_MASTER || inner.width >= inner.height;
+	struct layout layout;
+	layout_begin(&layout, area, workspace->layout, tiles, (size_t)workspace->master_count,
+		workspace->split, server->config.gaps_inner, server->config.gaps_outer);
+	struct wlr_box first = layout_next(&layout);
+	int length = horizontal ? inner.width : inner.height;
+	int gap = length > server->config.gaps_inner + 2 ? server->config.gaps_inner : 0;
+	double edge = horizontal ? first.x + first.width : first.y + first.height;
+	double cursor = horizontal ? server->cursor->x : server->cursor->y;
+	if (!wlr_box_contains_point(&inner, server->cursor->x, server->cursor->y) ||
+			cursor < edge - 12 || cursor > edge + gap + 12 || length <= gap) {
+		return false;
+	}
+	server->split_drag_output = device;
+	server->split_drag_horizontal = horizontal;
+	server->split_drag_start = cursor;
+	server->split_drag_ratio = workspace->split;
+	server->split_drag_length = length - gap;
+	return true;
+}
+
+void view_split_drag_motion(struct server *server) {
+	struct output *output = output_find(server, server->split_drag_output);
+	if (output == NULL) {
+		return;
+	}
+	struct workspace *workspace = &output->workspaces[output->workspace];
+	double cursor = server->split_drag_horizontal ? server->cursor->x : server->cursor->y;
+	int split = clamp(server->split_drag_ratio +
+		lround((cursor - server->split_drag_start) * 100 / server->split_drag_length), 20, 80);
+	if (split != workspace->split) {
+		workspace->split = split;
+		reflow_output(output, ANIM_RESIZE, 0, 0);
+	}
+}
+
 bool view_start_drag(struct view *view, uint32_t edges, bool detach) {
 	struct server *server = view->server;
 	if (server->locked || !visible(view) || view->mode != VIEW_NORMAL ||
@@ -1514,6 +1635,7 @@ static void order_dropped_tile(struct view *drag, struct output *output) {
 }
 
 void view_end_drag(struct server *server, bool relocate) {
+	server->split_drag_output = NULL;
 	struct view *view = server->drag_view;
 	if (view == NULL) {
 		return;
@@ -1589,7 +1711,84 @@ static void overview_request_activate(struct wl_listener *listener, void *data) 
 	}
 }
 
+static void overview_draw(struct server *server) {
+	struct wlr_box bounds;
+	wlr_output_layout_get_box(server->output_layout, server->overview_output, &bounds);
+	enum { MAX_OVERVIEW_ROWS = 7 };
+	struct overview_row rows[MAX_OVERVIEW_ROWS];
+	size_t capacity = clamp((bounds.height - 48) / 52, 1, MAX_OVERVIEW_ROWS);
+	size_t index = 0;
+	struct view *view;
+	wl_list_for_each(view, &server->overview_windows, overview_link) {
+		if (view == server->overview_selected) {
+			break;
+		}
+		index++;
+	}
+	size_t first = index < capacity ? 0 : index - capacity + 1;
+	size_t count = 0, position = 0;
+	wl_list_for_each(view, &server->overview_windows, overview_link) {
+		if (position++ < first) {
+			continue;
+		}
+		const char *title = view_title(view);
+		const char *app_id = view_app_id(view);
+		rows[count++] = (struct overview_row){
+			.title = title != NULL && *title != '\0' ? title : app_id != NULL ? app_id : "Window",
+			.app_id = app_id != NULL ? app_id : "",
+			.workspace = view->workspace + 1,
+		};
+		if (count == capacity) {
+			break;
+		}
+	}
+	effects_overview_draw(server, bounds, rows, count, index - first);
+}
+
+void view_overview_finish(struct server *server, bool activate) {
+	struct view *view = server->overview_selected;
+	server->overview_selected = NULL;
+	server->overview_output = NULL;
+	server->overview_hold_alt = false;
+	if (server->overview_panel != NULL) {
+		wlr_scene_node_destroy(&server->overview_panel->node);
+		server->overview_panel = NULL;
+	}
+	if (activate && view != NULL) {
+		server->pending_activation = view;
+		view_activate_pending(server);
+	}
+	input_refresh_pointer(server);
+}
+
+void view_overview_step(struct server *server, bool backward, bool hold_alt) {
+	if (server->locked || server->focused_layer != NULL || server->drag_view != NULL ||
+			server->split_drag_output != NULL || wl_list_empty(&server->overview_windows)) {
+		return;
+	}
+	struct wl_list *head = &server->overview_windows;
+	if (server->overview_selected == NULL) {
+		server->overview_output = view_placement_output(server);
+		if (server->overview_output == NULL) {
+			return;
+		}
+		server->overview_hold_alt = hold_alt;
+		server->overview_selected = server->focused_view;
+		wlr_seat_pointer_notify_clear_focus(server->seat);
+	}
+	struct wl_list *current = server->overview_selected != NULL ?
+		&server->overview_selected->overview_link : head;
+	struct wl_list *next = backward ? current->prev : current->next;
+	if (next == head) {
+		next = backward ? head->prev : head->next;
+	}
+	struct view *selected = wl_container_of(next, selected, overview_link);
+	server->overview_selected = selected;
+	overview_draw(server);
+}
+
 static void overview_open(struct view *view) {
+	wl_list_insert(view->server->overview_windows.prev, &view->overview_link);
 	view->overview_handle = wlr_foreign_toplevel_handle_v1_create(view->server->window_overview);
 	if (view->overview_handle != NULL) {
 		overview_update_identity(view);
@@ -1740,6 +1939,12 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 		return;
 	}
 	struct server *server = view->server;
+	wl_list_remove(&view->overview_link);
+	if (server->overview_selected == view) {
+		view_overview_finish(server, false);
+	} else if (server->overview_selected != NULL) {
+		overview_draw(server);
+	}
 	if (server->pending_activation == view) {
 		server->pending_activation = NULL;
 	}
@@ -1955,6 +2160,7 @@ static void x11_dissociate(struct wl_listener *listener, void *data) {
 		wl_list_remove(&view->commit.link);
 		wlr_scene_node_destroy(&view->tree->node);
 		view->tree = view->content = NULL;
+		view->fullscreen_backdrop = NULL;
 		view->style = (struct window_style){0};
 		view->visual = (struct appearance){0};
 		view->box = (struct wlr_box){0};
@@ -2326,6 +2532,7 @@ static void handle_new_popup(struct wl_listener *listener, void *data) {
 
 bool view_init(struct server *server) {
 	wl_list_init(&server->views);
+	wl_list_init(&server->overview_windows);
 	server->shell = wlr_xdg_shell_create(server->display, 5);
 	if (server->shell == NULL) {
 		wlr_log(WLR_ERROR, "Could not create xdg-shell");
@@ -2349,6 +2556,9 @@ bool view_init(struct server *server) {
 }
 
 void view_finish(struct server *server) {
+	if (server->overview_panel != NULL) {
+		view_overview_finish(server, false);
+	}
 	if (server->new_decoration.notify != NULL) {
 		wl_list_remove(&server->new_decoration.link);
 	}

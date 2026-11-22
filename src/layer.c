@@ -178,6 +178,9 @@ static void focus_layer(struct server *server, struct layer_surface *layer) {
 	if (server->stopping || layer == server->focused_layer) {
 		return;
 	}
+	if (layer != NULL && server->overview_selected != NULL) {
+		view_overview_finish(server, false);
+	}
 	if (server->focused_layer == NULL) {
 		view_focus(server, NULL);
 	} else if (wlr_seat_keyboard_has_grab(server->seat)) {

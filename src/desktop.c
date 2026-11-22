@@ -75,16 +75,6 @@ bool desktop_launcher(bool replace) {
 	return start_client(rofi, replace);
 }
 
-bool desktop_window_overview(void) {
-	if (!command_available("rofi")) {
-		wlr_log(WLR_ERROR, "The window overview needs Rofi.");
-		return false;
-	}
-	char *const argv[] = {"rofi", "-show", "window", "-modes", "window",
-		"-kb-row-down", "Down,Control+n,Alt+Tab", "-kb-row-up", "Up,Control+p,Alt+Shift+Tab", NULL};
-	return server_spawn(argv);
-}
-
 bool desktop_has_xwayland(void) {
 #ifdef WLR_HAS_XWAYLAND
 	return command_available("Xwayland");

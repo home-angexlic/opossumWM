@@ -79,7 +79,7 @@ struct config {
 	struct touchpad_options touchpad;
 	enum layout_kind layouts[WORKSPACE_COUNT];
 	int gaps_inner, gaps_outer, gaps_single, master_count;
-	bool focus_follows_mouse, client_titlebars;
+	bool fullscreen_confine, focus_follows_mouse, client_titlebars;
 	struct binding bindings[MAX_BINDINGS];
 	size_t binding_count;
 	struct window_rule rules[MAX_RULES];

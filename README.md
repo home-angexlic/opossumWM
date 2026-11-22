@@ -42,7 +42,7 @@ makepkg -si
 
 - **Tiling and window controls.** Dwindle, master-stack, and monocle layouts with adjustable gaps and master count. Drag tiles, float windows, or tuck one away in the scratchpad.
 - **Independent monitors.** Nine workspaces per monitor with remembered layout and focus. Configure each connector’s resolution, refresh rate, position, scale, and rotation.
-- **Window search.** Alt+Tab opens a searchable overview of Wayland and XWayland windows across workspaces and monitors.
+- **Window switcher.** Alt+Tab opens a built-in list of Wayland and XWayland windows across workspaces and monitors.
 - **Editable appearance.** Set background and border colors, gradients, shadows, opacity, and animation timing directly. The optional `opossumwm-fx` build adds GPU rounding and blur through SceneFX.
 - **Desktop integration.** Foot, Waybar, Rofi, Mako, and a PolicyKit agent for direct sessions. Optional XWayland supports X11 applications. Monitor and window sharing use PipeWire and `xdg-desktop-portal-wlr` 0.9.0 or newer. [Desktop setup](docs/desktop.md)
 
@@ -54,10 +54,10 @@ makepkg -si
 | --- | --- |
 | Super+Enter | Open a terminal |
 | Super+D | Open the app launcher |
-| Alt+Tab | Find an open window. Enter switches and Escape cancels |
+| Alt+Tab | Cycle open windows. Release Alt to switch or press Escape to cancel |
 | Super+1–9 | Switch workspaces on the selected monitor |
 | Super+Shift+1–9 | Send a window to another workspace |
-| Super+left drag | Move a window. A tiled window snaps back into the layout on release |
+| Super+left drag | Drag a divider to resize tiles, or drag inside a window to move it |
 | Super+Space | Cycle the layout |
 | Super+Shift+R | Reload the config |
 | Super+Shift+Escape | Exit the session |
@@ -70,7 +70,7 @@ makepkg -si
 | Hover or click a window | Focus the window |
 | Super+Return | Start a terminal |
 | Super+D | Open Rofi’s application menu |
-| Alt+Tab | Search open windows across workspaces and monitors. Enter switches, Escape cancels |
+| Alt+Tab | Cycle open windows across workspaces and monitors. Shift reverses direction |
 | Super+Shift+R | Reload the configuration |
 | Super+Tab or Super+arrow | Cycle focus or focus a window in that direction |
 | Super+Q | Ask the focused application to close |
@@ -85,7 +85,7 @@ makepkg -si
 | Super+F or Super+M | Toggle fullscreen or maximize |
 | Super+Shift+arrow | Move a floating window or swap two tiled windows |
 | Super+Ctrl+arrow | Resize a floating window or adjust the main tile split |
-| Super+left drag | Move a window freely, including between monitors. Tiles shrink during the drag and snap back into the layout on release |
+| Super+left drag | Drag near the main divider to resize both sides. Drag elsewhere to move the window |
 | Super+1–9 during a left drag | Carry the window to a numbered workspace |
 | Super+right drag | Resize a floating window |
 | Super+Shift+S | Put the focused window in the single-window scratchpad |
@@ -119,7 +119,7 @@ active_border_end = "#E38BFF"
 The package recipe builds the bundled source archive. To work on the editable sources, run these commands from the repository root.
 
 ```sh
-sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libinput libdrm pixman foot ttf-dejavu
+sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libinput libdrm pixman pango foot ttf-dejavu
 meson setup build --buildtype=release
 meson compile -C build
 ./build/opossumwm --nested --startup foot

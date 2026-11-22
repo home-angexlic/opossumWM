@@ -418,7 +418,10 @@ echo "PASS: closing one output migrates its visible windows to the surviving act
 timeout 5 env WAYLAND_DISPLAY="$socket" wl-copy 'opossumWM clipboard' 2>"$log/wl-copy.log"
 copied=$(timeout 5 env WAYLAND_DISPLAY="$socket" wl-paste --no-newline)
 test "$copied" == 'opossumWM clipboard'
-echo "PASS: standard Wayland clipboard round-trip"
+timeout 5 env WAYLAND_DISPLAY="$socket" wl-copy --primary 'opossumWM selection' 2>"$log/wl-copy-primary.log"
+primary=$(timeout 5 env WAYLAND_DISPLAY="$socket" wl-paste --primary --no-newline)
+test "$primary" = 'opossumWM selection'
+echo "PASS: standard and primary Wayland clipboard round-trips"
 
 xdotool key super+shift+Escape
 for (( attempt=0; attempt<60; attempt++ )); do
@@ -732,6 +735,12 @@ xdotool key super+Return
 wait_log "$log/graphite.log" 'mode tiled, 528x708 at 556,16'
 wait_for_frame background 500 8
 wait_for_frame '#254b3d' 810 345
+xdotool mousemove --window "$host_window" 550 345 sleep 0.1 \
+	keydown Super_L mousedown 1 sleep 0.12 mousemove --window "$host_window" 650 345 \
+	sleep 0.12 mouseup 1 keyup Super_L
+wait_log "$log/alpha.log" "$configure\(623, 708,"
+wait_log "$log/beta.log" "$configure\(433, 708,"
+xdotool mousemove --window "$host_window" 850 345 sleep 0.1 click 1
 xdotool key super+q
 wait_for_frame solid 500 8
 sed -i 's/gaps_single = 4/gaps_single = 24/' "$log/graphite.toml"

@@ -293,8 +293,9 @@ static bool read_blur(toml_datum_t table, struct effect_options *effects) {
 }
 
 static bool read_general(toml_datum_t table, struct config *config) {
-	if (!check_table(table, "general", "layout gaps_inner gaps_outer gaps_single focus master_count client_titlebars") ||
+	if (!check_table(table, "general", "layout gaps_inner gaps_outer gaps_single focus master_count client_titlebars fullscreen_confine") ||
 			!read_bool(table, "client_titlebars", &config->client_titlebars) ||
+			!read_bool(table, "fullscreen_confine", &config->fullscreen_confine) ||
 			!read_int(table, "gaps_inner", &config->gaps_inner, 0, 256) ||
 			!read_int(table, "gaps_outer", &config->gaps_outer, 0, 256) ||
 			!read_int(table, "gaps_single", &config->gaps_single, 0, 256) ||
@@ -624,6 +625,8 @@ static void default_bindings(struct config *config) {
 			.trigger = keys[i].trigger, .action = keys[i].action});
 	}
 	set_binding(config, (struct binding){.modifiers = WLR_MODIFIER_ALT,
+		.trigger = XKB_KEY_Tab, .action = BIND_WINDOW_OVERVIEW});
+	set_binding(config, (struct binding){.modifiers = WLR_MODIFIER_ALT | WLR_MODIFIER_SHIFT,
 		.trigger = XKB_KEY_Tab, .action = BIND_WINDOW_OVERVIEW});
 	for (int i = 0; i < WORKSPACE_COUNT; ++i) {
 		set_binding(config, (struct binding){.modifiers = WLR_MODIFIER_LOGO,
@@ -1081,7 +1084,7 @@ static bool read_config(toml_datum_t root, struct config *config) {
 bool config_load(struct config *config, const char *path, bool allow_missing) {
 	*config = (struct config){
 		.gaps_inner = 8, .gaps_outer = 8, .gaps_single = -1, .effects = effects_default_options(),
-		.focus_follows_mouse = true, .master_count = 1,
+		.fullscreen_confine = true, .focus_follows_mouse = true, .master_count = 1,
 		.keyboard = {.repeat_rate = 25, .repeat_delay = 600},
 		.touchpad = {.tap_to_click = -1, .natural_scroll = -1},
 	};

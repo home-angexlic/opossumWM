@@ -48,10 +48,22 @@ struct server {
 	struct wlr_scene_output_layout *scene_layout;
 	struct wlr_seat *seat;
 	struct wlr_cursor *cursor;
+	struct wlr_relative_pointer_manager_v1 *relative_pointer;
+	struct wlr_pointer_constraints_v1 *pointer_constraints;
+	struct wlr_pointer_constraint_v1 *active_constraint;
+	struct wl_listener new_pointer_constraint, active_constraint_destroy;
+	struct wlr_output *split_drag_output;
+	bool split_drag_horizontal;
+	double split_drag_start;
+	int split_drag_ratio, split_drag_length;
 	struct wlr_xcursor_manager *cursor_theme;
 	struct wlr_xdg_shell *shell;
 	struct wlr_foreign_toplevel_manager_v1 *window_overview;
-	struct view *pending_activation;
+	struct view *pending_activation, *overview_selected;
+	struct wl_list overview_windows;
+	struct wlr_scene_buffer *overview_panel;
+	struct wlr_output *overview_output;
+	bool overview_hold_alt;
 	struct wl_event_source *pointer_refresh;
 
 	struct wl_list outputs;
@@ -108,7 +120,7 @@ struct server {
 	struct wl_listener pointer_frame;
 	struct wl_listener pointer_focus;
 	struct wl_listener request_cursor;
-	struct wl_listener request_selection;
+	struct wl_listener request_selection, request_primary_selection;
 };
 
 static inline void listen_for(struct wl_signal *signal,
@@ -162,6 +174,8 @@ void view_finish(struct server *server);
 void view_schedule_layout(struct server *server);
 void view_restore_focus(struct server *server);
 bool view_activate_pending(struct server *server);
+void view_overview_step(struct server *server, bool backward, bool hold_alt);
+void view_overview_finish(struct server *server, bool activate);
 void view_focus_monitor(struct server *server, bool next);
 struct wlr_output *view_placement_output(struct server *server);
 void view_add_popup(struct server *server, struct wlr_xdg_popup *xdg, struct wlr_scene_tree *parent);
@@ -183,6 +197,9 @@ void view_toggle_scratchpad(struct server *server);
 void view_store_scratchpad(struct server *server);
 void view_direction(struct server *server, int dx, int dy, bool move, bool resize);
 void view_output_removed(struct output *output);
+bool view_fullscreen_cursor_box(struct server *server, struct wlr_box *box);
+bool view_start_split_drag(struct server *server, struct view *view);
+void view_split_drag_motion(struct server *server);
 bool view_start_drag(struct view *view, uint32_t edges, bool detach);
 void view_drag_motion(struct server *server);
 void view_end_drag(struct server *server, bool relocate);

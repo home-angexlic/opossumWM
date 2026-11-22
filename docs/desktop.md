@@ -44,6 +44,10 @@ For a custom desktop session, set `OPOSSUMWM_POLKIT_AGENT` before launching opos
 
 **Super+Shift+Escape** exits the compositor. If a terminal or launcher fails to open, run `opossumwm --doctor` from the console. Use `WLR_RENDERER=pixman opossumwm` if the default renderer fails to initialize.
 
+## Clipboard
+
+Use your application’s copy and paste shortcuts. Foot uses **Ctrl+Shift+C** and **Ctrl+Shift+V** for clipboard text. Text selection and middle-click paste use a separate primary selection supported by compatible Wayland and XWayland apps.
+
 ## Lock the screen
 
 ```sh
