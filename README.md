@@ -1,103 +1,136 @@
 # opossumWM
 
-opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.2.0 adds automatic tiling and workspaces to the native Wayland desktop. It routes keyboard and pointer input through wlroots and uses the scene graph to render damaged regions.
+[Current source and Arch package](https://github.com/home-angexlic/opossumWM/tree/release/opossumwm-0.1.0)
 
-## Requirements
+A lightweight, configurable Wayland tiling compositor for Arch Linux. It gives each monitor its own workspaces and lets you change layouts, colors, animations, and shortcuts in TOML.
 
-- Arch Linux on x86_64. Start from an existing Wayland desktop for the first run.
-- The Arch package uses wlroots 0.20.2 or a later 0.20.x release, Wayland, and libxkbcommon. `makepkg` installs missing dependencies through Pacman.
-- Foot is the default terminal. You can substitute another native Wayland terminal. opossumWM itself can start without `xdg-desktop-portal`.
+[Install](#install-on-arch-linux) · [Shortcuts](#shortcuts) · [Configure](#configure) · [Desktop setup](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md) · [Performance](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/performance.md)
 
-## Install from GitHub
+![opossumWM desktop with tiled terminal windows and a Waybar panel](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/opossumwm-0.7-desktop.png)
 
-1. Install Git, the Arch build tools, and Foot.
+## Install on Arch Linux
 
-   ```sh
-   sudo pacman -Syu --needed git base-devel foot
-   ```
-
-2. Clone this repository. If you downloaded the source archive instead, extract it and open the resulting `opossumWM` folder.
-
-   ```sh
-   git clone --branch phase-2 https://github.com/home-angexlic/opossumWM.git
-   cd opossumWM
-   ```
-
-3. Build and install the package as your regular user. Pacman may prompt for your password when installing dependencies or the finished package.
-
-   ```sh
-   cd packaging/arch
-   makepkg -si
-   opossumwm --version
-   ```
-
-4. Open a terminal in your current Wayland desktop and start opossumWM in a window.
-
-   ```sh
-   opossumwm --nested --startup foot
-   ```
-
-Press **Super+Shift+Escape** to quit. If the parent desktop captures the shortcut, press **Ctrl+C** in the terminal you launched from.
-
-## Build the editable source with Meson
-
-The Arch recipe packages the bundled 0.2.0 source archive. Run these commands from the repository root to build local code changes.
+The package targets **Arch Linux on x86_64** and uses wlroots 0.20.2 or a newer 0.20.x version. Run `makepkg` as your regular user. It uses Pacman to install missing dependencies and the finished package. [Arch package recipe](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/packaging/arch/PKGBUILD)
 
 ```sh
-sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon foot
-meson setup build --buildtype=release
-meson compile -C build
-./build/opossumwm --version
+sudo pacman -Syu --needed git base-devel
+git clone --branch release/opossumwm-0.1.0 https://github.com/home-angexlic/opossumWM.git
+cd opossumWM/packaging/arch
+makepkg -si
 ```
 
-## Run a nested session
-
-Start opossumWM from a terminal inside your existing **Wayland** desktop.
+Choose **opossumWM** at your login screen, or run `opossumwm-session` from a local text console. To try it in a window on an existing Wayland desktop, run:
 
 ```sh
-./build/opossumwm --nested --startup foot
+opossumwm --nested --desktop
 ```
 
-The **opossumWM** window opens on your desktop and the terminal prints its separate socket name. If you installed the package, use `opossumwm` in place of `./build/opossumwm`. If renderer initialization fails, start it with Pixman for software rendering.
+Press **Super+Shift+Escape** to exit, or press **Ctrl+C** in the host terminal if the parent desktop intercepts the shortcut. Run `opossumwm --doctor` to check your setup. [Desktop setup](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md) · [TTY and nested testing](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/testing.md)
+
+<details>
+<summary>Update an existing installation</summary>
+
+Run these commands from the root of your release checkout. Log out and back in after installing.
 
 ```sh
-WLR_RENDERER=pixman ./build/opossumwm --nested --startup foot
+git pull --ff-only
+cd packaging/arch
+makepkg -si
 ```
 
-| Input | Action |
+</details>
+
+## Features
+
+- **Tiling and window controls.** Dwindle, master-stack, and monocle layouts with adjustable gaps and master count. Drag tiles, float windows, or tuck one away in the scratchpad.
+- **Independent monitors.** Nine workspaces per monitor with remembered layout and focus. Configure each connector’s resolution, refresh rate, position, scale, and rotation.
+- **Window search.** Alt+Tab opens a searchable overview of Wayland and XWayland windows across workspaces and monitors.
+- **Editable appearance.** Set background and border colors, gradients, shadows, opacity, and animation timing directly. The optional `opossumwm-fx` build adds GPU rounding and blur through SceneFX.
+- **Desktop integration.** Foot, Waybar, Rofi, Mako, and a PolicyKit agent for direct sessions. Optional XWayland supports X11 applications. Monitor and window sharing use PipeWire and `xdg-desktop-portal-wlr` 0.9.0 or newer. [Desktop setup](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md)
+
+## Shortcuts
+
+**Super** is the Windows key on most keyboards. Use the number row for workspaces.
+
+| Shortcut | Action |
 | --- | --- |
-| Click a window | Focus the window |
+| Super+Enter | Open a terminal |
+| Super+D | Open the app launcher |
+| Alt+Tab | Find an open window. Enter switches and Escape cancels |
+| Super+1–9 | Switch workspaces on the selected monitor |
+| Super+Shift+1–9 | Send a window to another workspace |
+| Super+left drag | Move a window. A tiled window snaps back into the layout on release |
+| Super+Space | Cycle the layout |
+| Super+Shift+R | Reload the config |
+| Super+Shift+Escape | Exit the session |
+
+<details>
+<summary>All default shortcuts</summary>
+
+| Shortcut | Action |
+| --- | --- |
+| Hover or click a window | Focus the window |
 | Super+Return | Start a terminal |
+| Super+D | Open Rofi’s application menu |
+| Alt+Tab | Search open windows across workspaces and monitors. Enter switches, Escape cancels |
+| Super+Shift+R | Reload the configuration |
 | Super+Tab or Super+arrow | Cycle focus or focus a window in that direction |
 | Super+Q | Ask the focused application to close |
-| Super+1–9 | Switch workspace |
-| Super+Shift+1–9 | Send the focused window to another workspace |
+| Super+1–9 | Switch workspaces on the monitor under the pointer or selected with the keyboard |
+| Super+Shift+1–9 | Send the focused window to a workspace on its current monitor |
 | Super+Space | Cycle this workspace through dwindle, master-stack, and monocle |
+| Super+Comma / Super+Period | Focus the previous or next monitor |
+| Super+Shift+Return | Promote the focused tiled window to the first tile in dwindle or master-stack |
+| Super+I / Super+O | Increase or decrease the number of master tiles in master-stack |
+| Super+Shift+Space | Cycle the configured keyboard layouts |
 | Super+V | Toggle tiling and floating |
 | Super+F or Super+M | Toggle fullscreen or maximize |
 | Super+Shift+arrow | Move a floating window or swap two tiled windows |
 | Super+Ctrl+arrow | Resize a floating window or adjust the main tile split |
-| Super+left drag / Super+right drag | Move or resize a floating window |
+| Super+left drag | Move a window freely, including between monitors. Tiles shrink during the drag and snap back into the layout on release |
+| Super+1–9 during a left drag | Carry the window to a numbered workspace |
+| Super+right drag | Resize a floating window |
 | Super+Shift+S | Put the focused window in the single-window scratchpad |
 | Super+S | Show or hide the scratchpad window |
 | Super+Shift+Escape | End the opossumWM session |
 
 Super is the Windows key on most keyboards. Workspaces use the number row. In monocle, use Super+Tab to cycle windows that share the same tile.
 
-Set `OPOSSUMWM_TERMINAL` to an executable name or path before starting opossumWM to replace the default. Use `--startup 'command with arguments'` to run a shell command on the nested display. To launch a separate native client from your host terminal, take the socket name printed by opossumWM and run `WAYLAND_DISPLAY=wayland-N foot`, substituting that name.
+</details>
 
-The parent compositor can intercept your shortcuts. Close the **opossumWM** host window or press Ctrl+C in the host terminal used to launch it if the quit shortcut does not reach the nested session. The initial host window uses an 800×560 buffer and follows later size requests from the parent.
+## Configure
 
-See [testing and TTY launch](docs/testing.md) and [architecture](docs/architecture.md) for details.
+The first launch creates `~/.config/opossumwm/config.toml` or the equivalent under `$XDG_CONFIG_HOME`. Edit the existing sections and press **Super+Shift+R** to reload. Use `opossumwm --check-config` to validate your settings. [Configuration reference](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/configuration.md) · [Example TOML](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/examples/config.toml)
 
-## Window management
+```toml
+[theme]
+background = "#101014"
 
-- **Dwindle** divides the remaining area along its longer side for each successive tile. **Master-stack** places the first tile beside a vertical stack. **Monocle** gives the tiled windows the same area and raises the focused one. Tiles use eight-pixel gaps.
-- All outputs switch to the same numbered workspace. Each workspace remembers its layout and focus. Within it, each output tiles the windows assigned to that output. Windows relocate to an available output when their output closes.
-- To try multiple outputs in a nested session, use `opossumwm --nested --outputs 2 --startup foot`. The parent compositor places the resulting host windows.
-- Fullscreen hides other windows on that output. Maximizing fills the output while keeping other windows available.
-- Send a visible scratchpad window to another workspace to return it to regular window management and free the scratchpad slot.
+[decoration]
+border_size = 2
+gradient = "horizontal"
+active_border = "#7AA2FF"
+active_border_end = "#E38BFF"
+```
 
-The smoke test uses the Pixman renderer in nested Arch Linux. Physical DRM output, GPU rendering, and physical hotplug still need hardware testing. Workspace animations, adjustable monitor settings and gaps, TOML, window rules, and XWayland are future work.
+## Development
 
-The implementation follows the wlroots 0.20.2 API and draws on the upstream TinyWL example. The upstream license notices are included. [wlroots 0.20.2 TinyWL](https://gitlab.freedesktop.org/wlroots/wlroots/-/tree/0.20.2/tinywl)
+<details>
+<summary>Build local changes with Meson</summary>
+
+The package recipe builds the bundled source archive. To work on the editable sources, run these commands from the repository root.
+
+```sh
+sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libinput libdrm pixman foot ttf-dejavu
+meson setup build --buildtype=release
+meson compile -C build
+./build/opossumwm --nested --startup foot
+```
+
+Use `WLR_RENDERER=pixman` if renderer initialization fails. To build `opossumwm-fx`, install `scenefx` and configure Meson with `-Dscenefx=enabled`. SceneFX needs a DRM render device with OpenGL ES support. [Testing and hardware coverage](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/testing.md)
+
+</details>
+
+[Architecture](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/architecture.md) · [Testing](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/testing.md) · [Performance measurements](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/performance.md) · [Roadmap](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/roadmap.md)
+
+[MIT license](LICENSE) · Based on the [wlroots TinyWL example](https://gitlab.freedesktop.org/wlroots/wlroots/-/tree/0.20.2/tinywl).
