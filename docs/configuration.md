@@ -80,6 +80,8 @@ Blur applies behind floating windows on SceneFX. Radius ranges from 1 to 30, pas
 
 ## Animations
 
+By default, new windows pop into place over 240 ms, closing windows slide out over 190 ms, and workspace switches take 250 ms. Tiled windows with very little room to slide on multi-monitor layouts also scale in slightly.
+
 ```toml
 [animations]
 enabled = true
@@ -111,7 +113,7 @@ enabled = false
 | `stiffness`, `damping` | Spring curve parameters. Stiffness ranges from 1 to 900 and damping from 1 to 30. |
 | `enabled` | `true` or `false`. Global `false` disables all events. |
 
-Event tables are `window_open`, `window_close`, `window_move`, `window_resize`, `workspace`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. Open, close, workspace, and scratchpad accept a `style` of `slide` or `fade` and a slide `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
+Event tables are `window_open`, `window_close`, `window_move`, `window_resize`, `workspace`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. Open, close, workspace, and scratchpad accept a `style` of `slide` or `fade` and a slide `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. For a slide, set `distance` from 0 to 512 logical pixels in the event table. Zero chooses the event’s default distance. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
 
 ```toml
 [animations.launcher_open]

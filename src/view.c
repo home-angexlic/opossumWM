@@ -465,8 +465,12 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 			dx = view->reveal_x;
 			dy = view->reveal_y;
 			contain_workspace_slide(view, view->from, &dx, &dy, false);
+			/* A nearly edge-to-edge tile has little room to slide on adjacent outputs. */
+			if (settings->style == STYLE_SLIDE && abs(dx) + abs(dy) < 24) {
+				view->from = appearance_scaled(view->from, 0.90);
+			}
 		} else {
-			animation_offset(settings, 0, 24, &dx, &dy);
+			animation_offset(settings, 0, 48, &dx, &dy);
 		}
 		view->from.box.x += dx;
 		view->from.box.y += dy;
@@ -497,6 +501,10 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 		}
 		if (view->motion.duration != 0) {
 			double progress = animation_progress(&view->motion, now);
+			/* A scale overshoot can cross into another output beside the tile. */
+			if (progress > 1 && view->from.scale < 1 && wl_list_length(&server->outputs) > 1) {
+				progress = 1;
+			}
 			struct appearance target = {.box = view->box, .opacity = 1, .scale = 1};
 			apply_visual(view, appearance_mix(view->from, target, progress));
 			if (view->motion.duration == 0 && view->resize_after_animation) {
@@ -1048,7 +1056,7 @@ static void switch_workspace(struct output *output, unsigned int index, bool foc
 	}
 	const struct animation_settings *settings = &server->config.effects.animations[ANIM_WORKSPACE];
 	int dx, dy;
-	animation_offset(settings, index > output->workspace ? 96 : -96, 0, &dx, &dy);
+	animation_offset(settings, index > output->workspace ? 112 : -112, 0, &dx, &dy);
 	effects_clear_snapshots(server, output->device);
 	output->workspace = index;
 	struct view *view;
@@ -1212,7 +1220,7 @@ static void animate_hide(struct view *view, enum animation_event event) {
 		struct server *server = view->server;
 		const struct animation_settings *settings = &server->config.effects.animations[event];
 		int dx, dy;
-		animation_offset(settings, 0, 24, &dx, &dy);
+		animation_offset(settings, 0, 48, &dx, &dy);
 		effects_snapshot(server, view->output, view->content, view->visual, -dx, -dy, event, NULL);
 	}
 }

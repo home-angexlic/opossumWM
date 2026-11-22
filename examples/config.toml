@@ -42,11 +42,11 @@
 
 [animations]
 # enabled = true
-# duration_ms = 180
+# duration_ms = 240              # Optional global timing override
 # easing = "ease-out"
-# window_open = "slide"          # slide, fade, zoom, pop, scale
+# window_open = "pop"          # slide, fade, zoom, pop, scale
 # window_close = "slide"
-# workspace = "slide"
+# workspace = { style = "slide", distance = 112 }
 
 # [animations.focus]
 # duration_ms = 90

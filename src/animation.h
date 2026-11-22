@@ -26,6 +26,7 @@ enum animation_direction { DIR_AUTO, DIR_UP, DIR_DOWN, DIR_LEFT, DIR_RIGHT };
 
 struct animation_settings {
 	unsigned int duration_ms;
+	int distance;
 	enum animation_curve curve;
 	enum animation_style style;
 	enum animation_direction direction;

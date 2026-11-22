@@ -252,7 +252,7 @@ static void handle_map(struct wl_listener *listener, void *data) {
 		animation_start(&layer->opening, animation_now(), settings);
 		layer->open_dx = layer->open_dy = 0;
 		if (effects->launcher_open_custom && layer->opening.duration != 0) {
-			animation_offset(settings, 0, 24, &layer->open_dx, &layer->open_dy);
+			animation_offset(settings, 0, 48, &layer->open_dx, &layer->open_dy);
 		}
 		layer->offset_x = layer->open_dx;
 		layer->offset_y = layer->open_dy;
@@ -270,7 +270,7 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 	if (layer->launcher && layer->width > 0 && layer->height > 0) {
 		const struct animation_settings *settings = effects_animation(&layer->server->config.effects, ANIM_LAUNCHER_CLOSE);
 		int dx, dy;
-		animation_offset(settings, 0, 24, &dx, &dy);
+		animation_offset(settings, 0, 48, &dx, &dy);
 		struct appearance from = {
 			.box = {layer->tree->node.x, layer->tree->node.y, layer->width, layer->height},
 			.opacity = layer->opacity,

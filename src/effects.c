@@ -79,6 +79,14 @@ struct effect_options effects_default_options(void) {
 			.damping = 6,
 		};
 	}
+	options.animations[ANIM_OPEN].style = STYLE_POP;
+	options.animations[ANIM_OPEN].duration_ms = 240;
+	options.animations[ANIM_CLOSE].duration_ms = 190;
+	options.animations[ANIM_WORKSPACE].duration_ms = 250;
+	options.animations[ANIM_SCRATCHPAD].style = STYLE_ZOOM;
+	options.animations[ANIM_SCRATCHPAD].duration_ms = 230;
+	options.animations[ANIM_LAUNCHER_OPEN].duration_ms = 240;
+	options.animations[ANIM_LAUNCHER_CLOSE].duration_ms = 190;
 	return options;
 }
 
@@ -477,6 +485,10 @@ static void update_gradient(struct window_style *style, struct wlr_scene_tree *c
 	}
 }
 
+static void update_surface_buffers(const struct effect_options *options, struct wlr_scene_tree *content,
+	struct wlr_box geometry, float life, float focus, float opacity, bool framed, bool floating,
+	bool rescale, double scale);
+
 void effects_window_update(struct server *server, struct window_style *style,
 		struct wlr_scene_tree *content, struct wlr_box geometry, double scale, float life, float focus,
 		float opacity, bool framed, bool floating, bool show_border, bool tiled) {
@@ -489,13 +501,11 @@ void effects_window_update(struct server *server, struct window_style *style,
 		style->clip = clip;
 		wlr_scene_subsurface_tree_set_clip(&content->node, &clip);
 	}
-	if (style->scaled || scale != 1) {
-		wlr_scene_node_for_each_buffer(&content->node, scale_surface, &scale);
-		style->scaled = scale != 1;
-		if (!wlr_box_empty(&geometry)) {
-			geometry.width = scaled_size(geometry.width, scale);
-			geometry.height = scaled_size(geometry.height, scale);
-		}
+	bool rescale = style->scaled || scale != 1;
+	style->scaled = scale != 1;
+	if (rescale && !wlr_box_empty(&geometry)) {
+		geometry.width = scaled_size(geometry.width, scale);
+		geometry.height = scaled_size(geometry.height, scale);
 	}
 	int width = geometry.width, height = geometry.height;
 	if (width <= 0 || height <= 0) {
@@ -639,11 +649,13 @@ void effects_window_update(struct server *server, struct window_style *style,
 		}
 	}
 #endif
-	effects_window_buffers(options, content, geometry, life, focus, opacity, framed, floating);
+	update_surface_buffers(options, content, geometry, life, focus, opacity, framed, floating, rescale, scale);
 }
 
 struct surface_style {
 	float opacity;
+	bool rescale;
+	double scale;
 #ifdef OPOSSUMWM_SCENEFX
 	int radius;
 	int width, height;
@@ -652,6 +664,12 @@ struct surface_style {
 
 static void style_buffer(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
 	struct surface_style *style = data;
+	if (style->rescale) {
+		int old_x = buffer->node.x, old_y = buffer->node.y;
+		scale_surface(buffer, x, y, &style->scale);
+		x += buffer->node.x - old_x;
+		y += buffer->node.y - old_y;
+	}
 	wlr_scene_buffer_set_opacity(buffer, style->opacity);
 #ifdef OPOSSUMWM_SCENEFX
 	bool left = x == 0, top = y == 0;
@@ -667,8 +685,9 @@ static void style_buffer(struct wlr_scene_buffer *buffer, int x, int y, void *da
 #endif
 }
 
-void effects_window_buffers(const struct effect_options *options, struct wlr_scene_tree *content,
-		struct wlr_box geometry, float life, float focus, float opacity, bool framed, bool floating) {
+static void update_surface_buffers(const struct effect_options *options, struct wlr_scene_tree *content,
+		struct wlr_box geometry, float life, float focus, float opacity, bool framed, bool floating,
+		bool rescale, double scale) {
 	if (framed) {
 		opacity *= opacity_mix(options->inactive_opacity, options->active_opacity, focus);
 	}
@@ -677,7 +696,7 @@ void effects_window_buffers(const struct effect_options *options, struct wlr_sce
 		opacity *= 0.88f;
 	}
 	struct surface_style style = {
-		.opacity = opacity * life,
+		.opacity = opacity * life, .rescale = rescale, .scale = scale,
 		.radius = corner_radius(options, geometry, framed),
 		.width = geometry.width,
 		.height = geometry.height,
@@ -685,9 +704,14 @@ void effects_window_buffers(const struct effect_options *options, struct wlr_sce
 #else
 	(void)geometry;
 	(void)floating;
-	struct surface_style style = {.opacity = opacity * life};
+	struct surface_style style = {.opacity = opacity * life, .rescale = rescale, .scale = scale};
 #endif
 	wlr_scene_node_for_each_buffer(&content->node, style_buffer, &style);
+}
+
+void effects_window_buffers(const struct effect_options *options, struct wlr_scene_tree *content,
+		struct wlr_box geometry, float life, float focus, float opacity, bool framed, bool floating) {
+	update_surface_buffers(options, content, geometry, life, focus, opacity, framed, floating, false, 1);
 }
 
 static void ghost_part_destroy(struct wl_listener *listener, void *data) {

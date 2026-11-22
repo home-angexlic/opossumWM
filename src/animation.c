@@ -56,9 +56,15 @@ void animation_offset(const struct animation_settings *settings, int auto_x, int
 	if (settings->style != STYLE_SLIDE) {
 		return;
 	}
-	int distance = abs(auto_x) + abs(auto_y);
+	int natural_distance = abs(auto_x) + abs(auto_y);
+	int distance = settings->distance > 0 ? settings->distance : natural_distance;
 	switch (settings->direction) {
-	case DIR_AUTO: *dx = auto_x; *dy = auto_y; break;
+	case DIR_AUTO:
+		if (natural_distance > 0) {
+			*dx = auto_x * distance / natural_distance;
+			*dy = auto_y * distance / natural_distance;
+		}
+		break;
 	case DIR_UP: *dy = distance; break;
 	case DIR_DOWN: *dy = -distance; break;
 	case DIR_LEFT: *dx = distance; break;

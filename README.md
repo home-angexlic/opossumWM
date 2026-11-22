@@ -134,7 +134,7 @@ opossumwm --nested --startup foot --animation-ms 240 --animation-curve spring
 
 | Option | Effect |
 | --- | --- |
-| `--animation-ms N` | Set the animation duration from 0 to 2000 ms. The default is 180 ms. |
+| `--animation-ms N` | Override the event-specific animation durations with a value from 0 to 2000 ms. |
 | `--animation-curve CURVE` | Choose `ease-out`, `linear`, `spring`, or `bounce`. |
 | `--window-animation STYLE` | Choose `slide`, `fade`, `zoom`, `pop`, or `scale` for opening, closing, and the scratchpad. |
 | `--no-animations` | Disable animation timelines. |

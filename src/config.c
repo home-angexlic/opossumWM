@@ -367,11 +367,12 @@ static bool read_animation_event(toml_datum_t value, const char *name,
 		struct animation_settings *settings, bool can_slide, bool can_scale, bool enabled, double speed) {
 	toml_datum_t style = value;
 	if (value.type == TOML_TABLE) {
-		const char *fields = can_slide ? "enabled duration_ms speed easing stiffness damping style direction" :
+		const char *fields = can_slide ? "enabled duration_ms speed easing stiffness damping style direction distance" :
 			"enabled duration_ms speed easing stiffness damping";
 		bool duration_set, event_enabled = true;
 		if (!check_table(value, name, fields) ||
-				!read_animation_options(value, settings, &event_enabled, &duration_set, &speed)) {
+				!read_animation_options(value, settings, &event_enabled, &duration_set, &speed) ||
+				(can_slide && !read_int(value, "distance", &settings->distance, 0, 512))) {
 			return false;
 		}
 		enabled = enabled && event_enabled;
@@ -438,7 +439,9 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 	effects->launcher_close_custom = close.type != TOML_UNKNOWN;
 	if (effects->launcher_open_custom) {
 		struct animation_settings *event = &effects->animations[ANIM_LAUNCHER_OPEN];
+		unsigned int duration = event->duration_ms;
 		*event = base;
+		event->duration_ms = duration_set ? base.duration_ms : duration;
 		event->style = STYLE_FADE;
 		if (!read_animation_event(open, "launcher_open", event, true, false, enabled, speed)) {
 			return false;
@@ -446,7 +449,9 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 	}
 	if (effects->launcher_close_custom) {
 		struct animation_settings *event = &effects->animations[ANIM_LAUNCHER_CLOSE];
+		unsigned int duration = event->duration_ms;
 		*event = base;
+		event->duration_ms = duration_set ? base.duration_ms : duration;
 		event->style = STYLE_FADE;
 		return read_animation_event(close, "launcher_close", event, true, true, enabled, speed);
 	}
