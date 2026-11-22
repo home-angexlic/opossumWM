@@ -1,101 +1,56 @@
-# opossumWM configuration. Reload with Super+Shift+R.
-# Uncomment settings to override the defaults. Keep include at the top.
-# include = ["theme.toml", "animations.toml", "keys.toml", "rules.toml"]
+# opossumWM — edit this file and press Super+Shift+R.
+# Full reference: docs/configuration.md
+# Optional extra files, loaded before this file:
+# include = ["keys.toml", "rules.toml", "monitors.toml"]
 
 [general]
-# layout = "dwindle"
-# gaps_inner = 8
-# gaps_outer = 8
-# gaps_single = 4                # Optional outer gap when there is one tile
-# fullscreen_confine = true      # Hold Super to move past the fullscreen output
-# focus = "pointer"              # Set "click" to focus with mouse clicks
-# client_titlebars = false       # Compatible Wayland apps hide title bars by default
-# master_count = 1               # Starting number of master tiles
+layout = "dwindle"
+gaps_inner = 8
+gaps_outer = 8
+focus = "pointer"
+fullscreen_confine = true
+# gaps_single = 4
 
 [theme]
-# preset = "dark"                # Try "graphite" for warm borders and quick fades
-# background = "#0E131B"
-# accent = "#80ADF7"
+background = "#0E131B"
 
 [decoration]
-# rounding = 10                  # SceneFX
-# border_size = 2                # Set to 0 to hide outlines
-# gradient = "none"              # none, horizontal, vertical
-# active_border_end = "#CC87F7"
-# inactive_border_end = "#5E4778"
-# active_border = "#80ADF7"
-# inactive_border = "#3D4D6E"
-# active_opacity = 1.0
-# inactive_opacity = 1.0        # Set below 1 to dim unfocused windows
-# shadows = true
-# shadow_color = "#00000080"
-# shadow_size = 14
-# shadow_softness = 1.0
+border_size = 2
+gradient = "none"              # none, horizontal, vertical
+active_border = "#80ADF7"
+active_border_end = "#CC87F7"
+inactive_border = "#3D4D6E"
+inactive_border_end = "#5E4778"
+active_opacity = 1.0
+inactive_opacity = 1.0
+shadows = true
+shadow_size = 14
+shadow_color = "#00000080"
+# rounding = 10                # Requires opossumwm-fx
 
-[blur]
-# enabled = false                # SceneFX
-# radius = 6
-# passes = 2
-# strength = 0.85
-# noise = 0.0
-# brightness = 1.0
-# saturation = 1.0
+[animations.window]
+style = "zoom"                # zoom, pop, scale, slide, fade
+duration_ms = 220
+easing = "ease-out"
 
-[animations]
-# enabled = true
-# duration_ms = 240              # Optional global timing override
-# easing = "ease-out"
-# window = "zoom"                # Shared opening and closing style
-# window_open = "fade"           # Optional override for opening
-# workspace = { style = "slide", distance = 112 }
+[animations.workspace]
+style = "slide"               # slide, fade, zoom
+duration_ms = 250
+distance = 112
 
-# [animations.focus]
-# duration_ms = 90
-
-[workspaces]
-# "2" = "master"
-
-[keys]
+# Optional shortcuts. Unspecified shortcuts keep their defaults.
+# [keys]
 # "Super+Return" = "exec:kitty"
-# "Super+D" = "launcher"
 
-[mouse]
-# "Super+left" = "drag"
-# "Super+right" = "drag-resize"
-
-[keyboard]
-# layout = "us,pl"                # Super+Shift+Space cycles configured layouts
-# repeat_rate = 25
-# repeat_delay = 600
-
-[touchpad]
-# tap_to_click = true
-# natural_scroll = true
-
+# Optional app rule.
 # [[rules]]
 # app_id = "my.app"
-# allow_fullscreen = false        # Ignore this app's fullscreen requests
-# border = false
-# titlebar = true
-# output = "DP-2"                  # Exact output name from wayland-info
 # floating = true
-# workspace = 2
-# width = 700
-# height = 420
-# opacity = 0.93
+# dialog = true
 
+# Optional monitor. Get connector names with wayland-info.
 # [outputs."DP-1"]
-# mode = "1920x1080@60"
-# rotation = 0
+# mode = "1920x1080@165"
 # scale = 1.0
 # x = 0
 # y = 0
-
-# [animations.launcher_open]
-# style = "slide"
-# direction = "down"
-# duration_ms = 180
-
-# [animations.launcher_close]
-# style = "fade"
-# duration_ms = 120

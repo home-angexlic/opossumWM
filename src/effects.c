@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/render/wlr_texture.h>
+#include <wlr/render/drm_syncobj.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
@@ -753,33 +755,72 @@ static void snapshot_buffer(struct wlr_scene_buffer *source, int x, int y, void 
 		return;
 	}
 	struct wlr_buffer *buffer = source->buffer;
+	struct effect_texture *copy = NULL;
 	struct wlr_scene_surface *surface = wlr_scene_surface_try_from_buffer(source);
+	bool needs_copy = false;
 	if (surface != NULL) {
 		const struct wlr_linux_drm_syncobj_surface_v1_state *sync =
 			wlr_linux_drm_syncobj_v1_get_surface_state(surface->surface);
 		if (sync != NULL && sync->acquire_timeline != NULL) {
-			/* A retained scene copy could outlive the client's buffer release point. */
-			snapshot->failed = true;
-			return;
+			bool ready = false;
+			if (!wlr_drm_syncobj_timeline_check(sync->acquire_timeline, sync->acquire_point, 0, &ready) || !ready) {
+				snapshot->failed = true;
+				return;
+			}
+			/* Copy completed GPU frames before the client's release fence can be reused. */
+			needs_copy = true;
 		}
 	}
 	if (buffer == NULL && surface != NULL && surface->surface->buffer != NULL) {
 		buffer = &surface->surface->buffer->base;
 	}
-	if (buffer == NULL) {
-		return;
+	if (buffer == NULL || needs_copy) {
+		struct wlr_texture *texture = source->WLR_PRIVATE.texture;
+		if (texture == NULL && surface != NULL) {
+			texture = wlr_surface_get_texture(surface->surface);
+		}
+		if (texture == NULL || texture->width == 0 || texture->height == 0 ||
+				texture->width > 16384 || texture->height > 16384 ||
+				(size_t)texture->width * texture->height > snapshot->remaining_pixels ||
+				ghost->count == MAX_GHOST_BUFFERS) {
+			snapshot->failed = true;
+			return;
+		}
+		copy = texture_create(texture->width, texture->height);
+		if (copy == NULL) {
+			snapshot->failed = true;
+			return;
+		}
+		if (!wlr_texture_read_pixels(texture, &(struct wlr_texture_read_pixels_options){
+				.data = copy->pixels, .format = DRM_FORMAT_ARGB8888,
+				.stride = texture->width * 4,
+			})) {
+			wlr_buffer_drop(&copy->base);
+			snapshot->failed = true;
+			return;
+		}
+		buffer = &copy->base;
 	}
 	size_t pixels = (size_t)buffer->width * buffer->height;
 	if (ghost->count == MAX_GHOST_BUFFERS || pixels > snapshot->remaining_pixels) {
+		if (copy != NULL) {
+			wlr_buffer_drop(&copy->base);
+		}
 		snapshot->failed = true;
 		return;
 	}
 	struct ghost_part *part = calloc(1, sizeof(*part));
 	if (part == NULL) {
+		if (copy != NULL) {
+			wlr_buffer_drop(&copy->base);
+		}
 		snapshot->failed = true;
 		return;
 	}
 	part->buffer = wlr_scene_buffer_create(ghost->tree, buffer);
+	if (copy != NULL) {
+		wlr_buffer_drop(&copy->base);
+	}
 	if (part->buffer == NULL) {
 		free(part);
 		snapshot->failed = true;
@@ -875,6 +916,7 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 		free(ghost);
 		return;
 	}
+	wlr_log(WLR_DEBUG, "Retained %zu buffers for animation event %u", ghost->count, (unsigned int)event);
 	server->ghost_count++;
 	server->ghost_pixels += ghost->pixels;
 	wl_list_insert(&server->ghosts, &ghost->link);

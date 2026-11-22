@@ -205,3 +205,15 @@ Use connector names from the startup log or `wayland-info`. Position, scale and 
 ### Fullscreen cursor confinement
 
 The focused fullscreen window keeps the pointer on its monitor. Hold **Super** while moving the mouse to cross to another monitor, or set `fullscreen_confine = false` under `[general]` to disable the compositor’s fullscreen confinement. Games can still request pointer lock through the Wayland pointer-constraints protocol. Fullscreen buffers that stay smaller than the output are scaled to fit, preserving aspect ratio.
+
+## Replace an older config
+
+The package ships the concise example at `/usr/share/opossumwm/config.toml`. To use it in an existing installation, back up your current file before copying it.
+
+```sh
+cp ~/.config/opossumwm/config.toml ~/.config/opossumwm/config.toml.backup
+cp /usr/share/opossumwm/config.toml ~/.config/opossumwm/config.toml
+opossumwm --check-config
+```
+
+Press Super+Shift+R after validation. Copy any monitor, keyboard, or app rules you want to keep from the backup.
