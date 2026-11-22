@@ -39,7 +39,7 @@ dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
   timeout 100 ./tests/nested-smoke.sh ./build/opossumwm
 ```
 
-The test reads rendered pixels and Wayland events from Foot clients. It checks the three layouts, hover focus, promotion to master, master counts from zero to two, workspace focus, tile movement and resizing, fullscreen, maximize, floating drag, and the scratchpad. A second nested compositor verifies keyboard monitor focus, window placement by output rule, workspace switching, local Waybar clicks, and window migration to the active workspace of the surviving monitor. The suite also checks XDG popup dismissal, clipboard transfer, and socket cleanup on exit, SIGTERM, and parent disconnect.
+The test reads rendered pixels and Wayland events from Foot clients. It checks default borderless Foot windows, live gradient colors and direction changes, per-app decoration rules, the three layouts, hover focus, promotion to master, master counts from zero to two, workspace focus, tile movement and resizing, fullscreen, maximize, floating drag, and the scratchpad. A second nested compositor verifies keyboard monitor focus, window placement by output rule, workspace switching, local Waybar clicks, and window migration to the active workspace of the surviving monitor. The suite also checks XDG popup dismissal, clipboard transfer, and socket cleanup on exit, SIGTERM, and parent disconnect.
 
 ## Visual effects checks
 
@@ -61,7 +61,7 @@ This mode needs access to the active session and DRM devices. On Arch, a normal 
 
 ## Desktop integration smoke test
 
-The desktop test uses an isolated D-Bus session and a Weston parent under Xvfb. It exercises real Waybar workspace buttons, Fuzzel keyboard focus, Mako notifications, swaybg, Grim and Slurp, and Swayidle and Swaylock. It verifies that a crashed locker leaves the desktop blank and blocks shortcuts. Install the tools from [desktop setup](desktop.md) and the nested test dependencies above.
+The desktop test uses an isolated D-Bus session and a Weston parent under Xvfb. It exercises real Waybar workspace buttons, Rofi keyboard focus, Mako notifications, swaybg, Grim and Slurp, and Swayidle and Swaylock. It verifies that a crashed locker leaves the desktop blank and blocks shortcuts. Install the tools from [desktop setup](desktop.md) and the nested test dependencies above.
 
 ```sh
 dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
@@ -70,7 +70,7 @@ dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
 
 Set `OPOSSUM_TEST_XWAYLAND=1` to test an installed XWayland server with XTerm. Set `OPOSSUM_TEST_PORTAL=1` to start and stop two monitor streams and capture a window through ScreenCast. The window test checks that an overlapping window stays private, verifies capture on another workspace, and checks that closing the window or locking the session ends sharing. The test uses a native PipeWire consumer and requires `python-gobject`, `libpipewire`, a C compiler, `pkgconf`, PipeWire, WirePlumber, and [xdg-desktop-portal-wlr 0.9.0 or later](desktop.md#screen-sharing-and-portals). Set `OPOSSUM_TEST_PORTAL_BACKEND` to the absolute path of a locally built backend to test it inside the isolated D-Bus session.
 
-Use the installed compositor for the default desktop test. It checks startup with a fresh user config, the missing-font diagnostic, a centered launcher from the Waybar button and through the Wofi fallback, keyboard layout and repeat, and live fractional scaling. Install Wofi to exercise its fallback.
+Use the installed compositor for the default desktop test. It checks startup with a fresh user config, the missing-font diagnostic, the Rofi launcher from the Waybar button and keyboard shortcut, keyboard layout and repeat, and live fractional scaling.
 
 ```sh
 dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \

@@ -8,7 +8,7 @@
 
 ## Phase 3 and Phase 4 follow-up
 
-- Add gradient borders with rounded-corner support. The current theme system supports solid RGBA borders and configurable shadows.
+- Add rounded corners to gradient outlines. Square gradient outlines work with the standard renderer and SceneFX.
 - Verify SceneFX rounding, blur tuning, damage behavior, and integrated-GPU performance on physical hardware. Build verification and Pixman smoke tests run on Arch.
 - Add minimize and restore transitions once minimization is implemented. Add compositor theme integration and blur for shell surfaces.
 

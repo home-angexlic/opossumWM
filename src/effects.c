@@ -1,22 +1,22 @@
 /* SPDX-License-Identifier: MIT */
 #include <math.h>
+#include <drm_fourcc.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/util/log.h>
 #ifdef OPOSSUMWM_SCENEFX
 #include <scenefx/render/fx_renderer/fx_renderer.h>
-#else
-#include <drm_fourcc.h>
-#include <wlr/interfaces/wlr_buffer.h>
 #endif
 #include "scene.h"
 #include "server.h"
 
 enum {
 	SHADOW_TEXTURE_SIZE = 14,
+	BORDER_RAMP_SIZE = 256,
 	MAX_GHOSTS = 12,
 	MAX_GHOST_BUFFERS = 32,
 	MAX_GHOST_PIXELS = 12 * 1024 * 1024,
@@ -51,7 +51,7 @@ struct effect_options effects_default_options(void) {
 		.decorations = true,
 		.shadows = true,
 		.background_enabled = true,
-		.border_size = 2,
+		.border_size = 0,
 		.rounding = 10,
 		.shadow_size = 14,
 		.shadow_softness = 1,
@@ -59,6 +59,8 @@ struct effect_options effects_default_options(void) {
 		.inactive_opacity = 0.94f,
 		.active_border = {0.50f, 0.68f, 0.97f, 1},
 		.inactive_border = {0.24f, 0.30f, 0.43f, 1},
+		.active_border_end = {0.80f, 0.53f, 0.97f, 1},
+		.inactive_border_end = {0.37f, 0.28f, 0.47f, 1},
 		.background = {0.055f, 0.074f, 0.105f, 1},
 		.shadow_color = {0, 0, 0, 0.5f},
 		.blur_radius = 6,
@@ -91,20 +93,19 @@ struct wlr_renderer *effects_create_renderer(struct wlr_backend *backend) {
 #endif
 }
 
-#ifndef OPOSSUMWM_SCENEFX
-struct shadow_texture {
+struct effect_texture {
 	struct wlr_buffer base;
 	uint32_t pixels[];
 };
 
 static void texture_destroy(struct wlr_buffer *buffer) {
-	struct shadow_texture *texture = wl_container_of(buffer, texture, base);
+	struct effect_texture *texture = wl_container_of(buffer, texture, base);
 	free(texture);
 }
 
 static bool texture_read(struct wlr_buffer *buffer, uint32_t flags,
 		void **data, uint32_t *format, size_t *stride) {
-	struct shadow_texture *texture = wl_container_of(buffer, texture, base);
+	struct effect_texture *texture = wl_container_of(buffer, texture, base);
 	if (flags & WLR_BUFFER_DATA_PTR_ACCESS_WRITE) {
 		return false;
 	}
@@ -124,6 +125,16 @@ static const struct wlr_buffer_impl texture_impl = {
 	.end_data_ptr_access = texture_end,
 };
 
+static struct effect_texture *texture_create(int width, int height) {
+	struct effect_texture *texture = malloc(sizeof(*texture) +
+		(size_t)width * height * sizeof(*texture->pixels));
+	if (texture != NULL) {
+		wlr_buffer_init(&texture->base, &texture_impl, width, height);
+	}
+	return texture;
+}
+
+#ifndef OPOSSUMWM_SCENEFX
 /* Clockwise from the upper left. Edges stretch along their uniform axis. */
 static const int shadow_sides[8][2] = {
 	{-1, -1}, {0, -1}, {1, -1}, {1, 0},
@@ -134,12 +145,10 @@ static struct wlr_buffer *shadow_texture_create(int side_x, int side_y,
 		const struct effect_options *options) {
 	int width = side_x == 0 ? 1 : SHADOW_TEXTURE_SIZE;
 	int height = side_y == 0 ? 1 : SHADOW_TEXTURE_SIZE;
-	struct shadow_texture *texture = malloc(sizeof(*texture) +
-		(size_t)width * height * sizeof(uint32_t));
+	struct effect_texture *texture = texture_create(width, height);
 	if (texture == NULL) {
 		return NULL;
 	}
-	wlr_buffer_init(&texture->base, &texture_impl, width, height);
 	for (int y = 0; y < height; y++) {
 		for (int x = 0; x < width; x++) {
 			double dx = side_x < 0 ? width - x - 0.5 : side_x > 0 ? x + 0.5 : 0;
@@ -157,6 +166,36 @@ static struct wlr_buffer *shadow_texture_create(int side_x, int side_y,
 }
 #endif
 
+static struct wlr_buffer *gradient_create(const struct effect_options *options, double focus) {
+	bool vertical = options->border_gradient == GRADIENT_VERTICAL;
+	struct effect_texture *texture = texture_create(vertical ? 1 : BORDER_RAMP_SIZE,
+		vertical ? BORDER_RAMP_SIZE : 1);
+	if (texture == NULL) {
+		return NULL;
+	}
+	for (int i = 0; i < BORDER_RAMP_SIZE; ++i) {
+		double along = (double)i / (BORDER_RAMP_SIZE - 1);
+		float alpha = opacity_mix(opacity_mix(options->inactive_border[3], options->inactive_border_end[3], along),
+			opacity_mix(options->active_border[3], options->active_border_end[3], along), focus);
+		uint32_t pixel = (uint32_t)lround(alpha * 255) << 24;
+		for (size_t channel = 0; channel < 3; ++channel) {
+			float start = opacity_mix(options->inactive_border[channel], options->active_border[channel], focus);
+			float end = opacity_mix(options->inactive_border_end[channel], options->active_border_end[channel], focus);
+			pixel |= (uint32_t)lround(opacity_mix(start, end, along) * alpha * 255) << (16 - 8 * channel);
+		}
+		texture->pixels[i] = pixel;
+	}
+	return &texture->base;
+}
+
+static void drop_gradients(struct wlr_buffer *ramps[BORDER_GRADIENT_STEPS]) {
+	for (size_t i = 0; i < BORDER_GRADIENT_STEPS; ++i) {
+		if (ramps[i] != NULL) {
+			wlr_buffer_drop(ramps[i]);
+		}
+	}
+}
+
 bool effects_use_clip(const struct effect_options *options) {
 	if (options->decorations || options->shadows || options->blur) {
 		return true;
@@ -169,7 +208,7 @@ bool effects_use_clip(const struct effect_options *options) {
 	return false;
 }
 
-bool effects_configure(struct server *server, const struct effect_options *options) {
+static bool configure_renderer_effects(struct server *server, const struct effect_options *options) {
 #ifdef OPOSSUMWM_SCENEFX
 	if (options->blur) {
 		wlr_scene_set_blur_data(server->scene, options->blur_passes, options->blur_radius,
@@ -204,6 +243,37 @@ bool effects_configure(struct server *server, const struct effect_options *optio
 	return true;
 }
 
+bool effects_configure(struct server *server, const struct effect_options *options) {
+	bool gradient = options->decorations && options->border_size > 0 && options->border_gradient != GRADIENT_NONE;
+	const struct effect_options *old = &server->config.effects;
+	bool cached = server->border_gradients[0] != NULL;
+	bool update = cached != gradient || (gradient && (old->border_gradient != options->border_gradient ||
+		memcmp(old->active_border, options->active_border, sizeof(old->active_border)) != 0 ||
+		memcmp(old->inactive_border, options->inactive_border, sizeof(old->inactive_border)) != 0 ||
+		memcmp(old->active_border_end, options->active_border_end, sizeof(old->active_border_end)) != 0 ||
+		memcmp(old->inactive_border_end, options->inactive_border_end, sizeof(old->inactive_border_end)) != 0));
+	struct wlr_buffer *ramps[BORDER_GRADIENT_STEPS] = {0};
+	if (update && gradient) {
+		for (size_t i = 0; i < BORDER_GRADIENT_STEPS; ++i) {
+			ramps[i] = gradient_create(options, (double)i / (BORDER_GRADIENT_STEPS - 1));
+			if (ramps[i] == NULL) {
+				wlr_log(WLR_ERROR, "Could not allocate the border gradients");
+				drop_gradients(ramps);
+				return false;
+			}
+		}
+	}
+	if (!configure_renderer_effects(server, options)) {
+		drop_gradients(ramps);
+		return false;
+	}
+	if (update) {
+		drop_gradients(server->border_gradients);
+		memcpy(server->border_gradients, ramps, sizeof(ramps));
+	}
+	return true;
+}
+
 bool effects_init(struct server *server) {
 	wl_list_init(&server->ghosts);
 	server->view_layer = wlr_scene_tree_create(server->desktop_layer);
@@ -221,6 +291,7 @@ bool effects_init(struct server *server) {
 
 void effects_finish(struct server *server) {
 	effects_clear_snapshots(server, NULL);
+	drop_gradients(server->border_gradients);
 #ifndef OPOSSUMWM_SCENEFX
 	for (size_t i = 0; i < 8; i++) {
 		if (server->shadow_textures[i] != NULL) {
@@ -357,9 +428,47 @@ static void scale_surface(struct wlr_scene_buffer *buffer, int x, int y, void *d
 	pixman_region32_fini(&opaque);
 }
 
+static void update_gradient(struct window_style *style, struct wlr_scene_tree *content,
+		struct wlr_buffer *ramp, const struct wlr_box edges[4], float opacity) {
+	for (size_t i = 0; i < 4; ++i) {
+		struct wlr_scene_buffer *part = style->gradient_parts[i];
+		if (ramp == NULL) {
+			if (part != NULL) {
+				wlr_scene_node_destroy(&part->node);
+				style->gradient_parts[i] = NULL;
+			}
+			continue;
+		}
+		if (part == NULL) {
+			part = wlr_scene_buffer_create(content->node.parent, ramp);
+			if (part == NULL) {
+				continue;
+			}
+			style->gradient_parts[i] = part;
+			part->point_accepts_input = ignore_input;
+			wlr_scene_node_place_below(&part->node, &content->node);
+		} else if (part->buffer != ramp) {
+			wlr_scene_buffer_set_buffer(part, ramp);
+		}
+		/* The edges along the gradient use the whole ramp. The other two use its endpoints. */
+		struct wlr_fbox source = {0, 0, ramp->width, ramp->height};
+		if (ramp->width == 1 && i < 2) {
+			source.y = i == 0 ? 0 : ramp->height - 1;
+			source.height = 1;
+		} else if (ramp->height == 1 && i >= 2) {
+			source.x = i == 2 ? 0 : ramp->width - 1;
+			source.width = 1;
+		}
+		wlr_scene_buffer_set_source_box(part, &source);
+		wlr_scene_buffer_set_dest_size(part, edges[i].width, edges[i].height);
+		wlr_scene_node_set_position(&part->node, edges[i].x, edges[i].y);
+		wlr_scene_buffer_set_opacity(part, opacity);
+	}
+}
+
 void effects_window_update(struct server *server, struct window_style *style,
 		struct wlr_scene_tree *content, struct wlr_box geometry, double scale, float life, float focus,
-		float opacity, bool framed, bool floating) {
+		float opacity, bool framed, bool floating, bool show_border) {
 	const struct effect_options *options = &server->config.effects;
 	struct wlr_box clip = geometry;
 	if (!effects_use_clip(options)) {
@@ -387,9 +496,21 @@ void effects_window_update(struct server *server, struct window_style *style,
 	for (size_t i = 0; i < 3; ++i) {
 		color[i] = opacity_mix(options->inactive_border[i], options->active_border[i], focus) * color[3];
 	}
-	int border_size = options->decorations ? options->border_size : 0;
+	int border_size = options->decorations && show_border ? options->border_size : 0;
 	struct wlr_scene_tree *tree = content->node.parent;
-	bool bordered = framed && border_size > 0 && color[3] > 0;
+	bool gradient = border_size > 0 && options->border_gradient != GRADIENT_NONE;
+	bool bordered = framed && border_size > 0 && !gradient && color[3] > 0;
+	const struct wlr_box borders[4] = {
+		{-border_size, -border_size, width + 2 * border_size, border_size},
+		{-border_size, height, width + 2 * border_size, border_size},
+		{-border_size, 0, border_size, height},
+		{width, 0, border_size, height},
+	};
+	struct wlr_buffer *ramp = NULL;
+	if (gradient && framed) {
+		ramp = server->border_gradients[lroundf(focus * (BORDER_GRADIENT_STEPS - 1))];
+	}
+	update_gradient(style, content, ramp, borders, life);
 	int shadow_size = options->shadow_size;
 	bool shadowed = framed && floating && options->shadows && shadow_size > 0 && options->shadow_color[3] > 0;
 #ifdef OPOSSUMWM_SCENEFX
@@ -400,7 +521,7 @@ void effects_window_update(struct server *server, struct window_style *style,
 			style->border->accepts_input = false;
 			wlr_scene_node_place_below(&style->border->node, &content->node);
 		}
-	} else if (border_size == 0 && style->border != NULL) {
+	} else if ((border_size == 0 || gradient) && style->border != NULL) {
 		wlr_scene_node_destroy(&style->border->node);
 		style->border = NULL;
 	}
@@ -460,12 +581,6 @@ void effects_window_update(struct server *server, struct window_style *style,
 		wlr_scene_blur_set_strength(style->blur, options->blur_strength * life);
 	}
 #else
-	const struct wlr_box borders[4] = {
-		{-border_size, -border_size, width + 2 * border_size, border_size},
-		{-border_size, height, width + 2 * border_size, border_size},
-		{-border_size, 0, border_size, height},
-		{width, 0, border_size, height},
-	};
 	for (size_t i = 0; i < 4; i++) {
 		struct wlr_scene_rect *border = style->borders[i];
 		if (bordered && border == NULL) {
@@ -474,7 +589,7 @@ void effects_window_update(struct server *server, struct window_style *style,
 			if (border != NULL) {
 				wlr_scene_node_place_below(&border->node, &content->node);
 			}
-		} else if (border_size == 0 && border != NULL) {
+		} else if ((border_size == 0 || gradient) && border != NULL) {
 			wlr_scene_node_destroy(&border->node);
 			style->borders[i] = NULL;
 			continue;

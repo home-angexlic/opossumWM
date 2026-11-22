@@ -97,10 +97,11 @@ TERMINAL
 chmod +x "$runtime/first" "$runtime/second"
 export OPOSSUMWM_TERMINAL="$runtime/second"
 
-WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested --verbose --startup "$runtime/first" 	>"$log/opossum.stdout" 2>"$log/opossum.log" &
+WLR_RENDERER=pixman "$wm" --no-animations --no-shadows --inactive-opacity 1 --nested --verbose --startup "$runtime/first" 	>"$log/opossum.stdout" 2>"$log/opossum.log" &
 wm_pid=$!
 wait_log "$log/opossum.stdout" '^WAYLAND_DISPLAY='
 wait_log "$log/opossum.log" 'Mapped proof.first'
+wait_log "$log/alpha.log" 'zxdg_toplevel_decoration_v1#[0-9]+.configure\(2\)'
 cmp "$(dirname -- "$0")/../examples/config.toml" "$XDG_CONFIG_HOME/opossumwm/config.toml"
 socket=$(sed -n 's/^WAYLAND_DISPLAY=//p' "$log/opossum.stdout")
 test "$socket" != "$WAYLAND_DISPLAY"
@@ -159,6 +160,8 @@ for y in range(0, height, 4):
         if rgb in colors:
             colors[rgb] += 1
 assert all(count > 100 for count in colors.values()), colors
+gap_pixel = lambda x: pixel.unpack_from(data, pixel_data + row_bytes * 300 + x * 4)[0] & 0xFFFFFF
+assert gap_pixel(7) == gap_pixel(0), "Default tiled window has a border"
 PYTEST
 # The left and right tiles are 538 logical pixels wide at this output size.
 configure='xdg_toplevel#[0-9]+.configure'
@@ -471,6 +474,8 @@ wait_for_frame() {
 
 rm -f "$log/alpha.input" "$log/alpha.log"
 cat >"$log/effects.toml" <<'TOML'
+[decoration]
+border_size = 2
 [animations]
 duration_ms = 1600
 easing = "linear"
@@ -616,6 +621,26 @@ mv "$log/enabled-theme.toml" "$log/theme.toml"
 kill -HUP "$wm_pid"
 wait_count "$log/config.log" 'Reloaded configuration' 3
 wait_for_frame '#ff0000' 217 230
+cat >>"$log/theme.toml" <<'TOML'
+gradient = "horizontal"
+shadows = false
+active_border_end = "#0000FF"
+TOML
+kill -HUP "$wm_pid"
+wait_count "$log/config.log" 'Reloaded configuration' 4
+wait_for_frame '#ff0000' 217 230
+wait_for_frame '#0000ff' 721 230
+sed -i 's/gradient = "horizontal"/gradient = "vertical"/' "$log/theme.toml"
+kill -HUP "$wm_pid"
+wait_count "$log/config.log" 'Reloaded configuration' 5
+wait_for_frame '#ff0000' 320 167
+wait_for_frame '#0000ff' 320 471
+printf '\nborder = false\ntitlebar = true\n' >>"$log/rules.toml"
+kill -HUP "$wm_pid"
+wait_count "$log/config.log" 'Reloaded configuration' 6
+wait_for_frame '#203040' 217 230
+wait_log "$log/alpha.log" 'zxdg_toplevel_decoration_v1#[0-9]+.configure\(1\)'
+echo "PASS: gradient colors and directions reload, with per-app border and title bar overrides"
 xdotool key super+shift+Escape
 wait "$wm_pid"
 wm_pid=

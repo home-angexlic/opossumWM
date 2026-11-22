@@ -55,7 +55,7 @@ exec env WAYLAND_DEBUG=client foot -c /dev/null -a proof.desktop -T 'Desktop smo
 APP
 cat >"$log/launched" <<'APP'
 #!/bin/sh
-printf 'Launched from Fuzzel\n' >"$OPOSSUM_DESKTOP_QA/launch-result"
+printf 'Launched from Rofi\n' >"$OPOSSUM_DESKTOP_QA/launch-result"
 APP
 chmod +x "$log/terminal" "$log/launched"
 mkdir "$XDG_DATA_HOME/applications"
@@ -202,16 +202,16 @@ wait_log "$log/foot.log" 'xdg_toplevel#[0-9]+.configure\(1084, 686,' 2
 echo 'PASS: Waybar lists nine workspaces, tiles respect the bar, clicking switches workspace, and fullscreen covers the bar'
 
 xdotool key super+d
-wait_log "$log/wm.log" 'New layer surface launcher'
+wait_log "$log/wm.log" 'New layer surface rofi'
 wait_log "$log/foot.log" 'wl_keyboard#[0-9]+.leave\(' 2
 xdotool type --clearmodifiers 'Opossum Smoke Test Item'
 xdotool key Return
-wait_log "$log/launch-result" '^Launched from Fuzzel$'
+wait_log "$log/launch-result" '^Launched from Rofi$'
 wait_log "$log/foot.log" "$enter" 3
 xdotool type --clearmodifiers 'focus returned'
 xdotool key Return
 wait_log "$log/typed" '^focus returned$'
-echo 'PASS: Fuzzel receives keyboard focus, launches an application, and restores focus'
+echo 'PASS: Rofi receives keyboard focus, launches an application, and restores focus'
 
 mako >"$log/mako.log" 2>&1 &
 pids+=("$!")

@@ -10,6 +10,7 @@
 #include <wlr/types/wlr_output_layout.h>
 #include "scene.h"
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 #ifdef WLR_HAS_XWAYLAND
@@ -47,7 +48,7 @@ struct view {
 	int reveal_x, reveal_y;
 	struct wlr_output *output;
 	unsigned int workspace;
-	bool mapped, floating, scratch_hidden;
+	bool mapped, floating, scratch_hidden, border;
 	enum view_mode mode;
 	struct wlr_box box, float_box;
 	struct wl_listener request_move;
@@ -59,6 +60,8 @@ struct view {
 	struct wl_listener request_maximize;
 	struct wl_listener request_fullscreen;
 	struct wl_listener set_title, set_app_id;
+	struct wlr_xdg_toplevel_decoration_v1 *decoration;
+	struct wl_listener decoration_request, decoration_destroy;
 };
 
 struct popup {
@@ -105,16 +108,70 @@ static const char *view_title(struct view *view) {
 	return view->toplevel->title;
 }
 
+static void update_decoration(struct view *view) {
+	if (view->decoration == NULL || !view->toplevel->base->initialized) {
+		return;
+	}
+	const struct config *config = &view->server->config;
+	struct placement place = config_placement(config, view_app_id(view), view_title(view));
+	bool titlebar = (place.fields & RULE_TITLEBAR) != 0 ? place.titlebar : config->client_titlebars;
+	enum wlr_xdg_toplevel_decoration_v1_mode mode = titlebar ?
+		WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE : WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+	if (view->decoration->scheduled_mode != mode) {
+		wlr_xdg_toplevel_decoration_v1_set_mode(view->decoration, mode);
+	}
+}
+
+static void handle_decoration_request(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct view *view = wl_container_of(listener, view, decoration_request);
+	update_decoration(view);
+	if (view->toplevel->base->initialized) {
+		/* Acknowledge requests even when the configured mode stays the same. */
+		wlr_xdg_surface_schedule_configure(view->toplevel->base);
+	}
+}
+
+static void detach_decoration(struct view *view) {
+	if (view->decoration != NULL) {
+		wl_list_remove(&view->decoration_request.link);
+		wl_list_remove(&view->decoration_destroy.link);
+		view->decoration = NULL;
+	}
+}
+
+static void handle_decoration_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct view *view = wl_container_of(listener, view, decoration_destroy);
+	detach_decoration(view);
+}
+
+static void handle_new_decoration(struct wl_listener *listener, void *data) {
+	(void)listener;
+	struct wlr_xdg_toplevel_decoration_v1 *decoration = data;
+	struct wlr_scene_tree *tree = decoration->toplevel->base->data;
+	if (tree == NULL) {
+		return;
+	}
+	struct view *view = tree->node.data;
+	view->decoration = decoration;
+	listen_for(&decoration->events.request_mode, &view->decoration_request, handle_decoration_request);
+	listen_for(&decoration->events.destroy, &view->decoration_destroy, handle_decoration_destroy);
+	update_decoration(view);
+}
+
 static void handle_set_title(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, set_title);
 	capture_window_update(view->capture, view_title(view), view_app_id(view));
+	update_decoration(view);
 }
 
 static void handle_set_app_id(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, set_app_id);
 	capture_window_update(view->capture, view_title(view), view_app_id(view));
+	update_decoration(view);
 }
 
 static void activate_view(struct view *view, bool active) {
@@ -136,7 +193,7 @@ static void style_view(struct view *view) {
 	struct wlr_box geometry = content_geometry(view);
 	effects_window_update(view->server, &view->style, view->content, geometry,
 		view->visual.scale, view->visual.opacity, view->focus_mix, view->opacity,
-		view->mode == VIEW_NORMAL, view->floating);
+		view->mode == VIEW_NORMAL, view->floating, view->border);
 }
 
 static void apply_visual(struct view *view, struct appearance visual) {
@@ -638,7 +695,10 @@ void view_update_config(struct server *server, const struct config *previous) {
 	effects_clear_snapshots(server, NULL);
 	struct view *view;
 	wl_list_for_each(view, &server->views, link) {
-		view->opacity = config_placement(&server->config, view_app_id(view), view_title(view)).opacity;
+		struct placement place = config_placement(&server->config, view_app_id(view), view_title(view));
+		view->opacity = place.opacity;
+		view->border = place.border;
+		update_decoration(view);
 		view->motion.duration = 0;
 		view->focus_motion.duration = 0;
 		view->focus_mix = view->focus_target;
@@ -1168,6 +1228,7 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 		view->workspace = place.workspace;
 	}
 	view->opacity = place.opacity;
+	view->border = place.border;
 	if (view->floating && (place.fields & (RULE_WIDTH | RULE_HEIGHT)) != 0) {
 		resize_floating(view, &view->float_box,
 			(place.fields & RULE_WIDTH) != 0 ? place.width : view->float_box.width,
@@ -1280,6 +1341,7 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 		return;
 	}
 	struct placement place = config_placement(&view->server->config, view_app_id(view), view_title(view));
+	update_decoration(view);
 	struct output *target = rule_output(view->server, place.output);
 	struct wlr_output *output = target != NULL ? target->device : view_placement_output(view->server);
 	if (output != NULL) {
@@ -1347,6 +1409,7 @@ static void handle_request_resize(struct wl_listener *listener, void *data) {
 static void handle_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, destroy);
+	detach_decoration(view);
 	wl_list_remove(&view->set_title.link);
 	wl_list_remove(&view->set_app_id.link);
 	wl_list_remove(&view->request_move.link);
@@ -1744,10 +1807,19 @@ bool view_init(struct server *server) {
 	listen_for(&server->shell->events.new_toplevel, &server->new_toplevel, handle_new_toplevel);
 	listen_for(&server->shell->events.new_popup, &server->new_popup, handle_new_popup);
 	listen_for(&server->output_layout->events.change, &server->layout_change, handle_layout_change);
+	struct wlr_xdg_decoration_manager_v1 *decorations = wlr_xdg_decoration_manager_v1_create(server->display);
+	if (decorations == NULL) {
+		wlr_log(WLR_ERROR, "Could not create xdg-decoration");
+		return false;
+	}
+	listen_for(&decorations->events.new_toplevel_decoration, &server->new_decoration, handle_new_decoration);
 	return true;
 }
 
 void view_finish(struct server *server) {
+	if (server->new_decoration.notify != NULL) {
+		wl_list_remove(&server->new_decoration.link);
+	}
 	if (server->layout_idle != NULL) {
 		wl_event_source_remove(server->layout_idle);
 	}

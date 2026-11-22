@@ -24,13 +24,14 @@ gaps_inner = 6
 gaps_outer = 10
 focus = "pointer"
 master_count = 1
+client_titlebars = false
 
 [workspaces]
 "2" = "master"
 "3" = "monocle"
 ```
 
-Gaps are in logical pixels, from 0 to 256. By default, moving the pointer onto a window gives it keyboard focus. Set `focus = "click"` to use click-to-focus. The keyboard focus shortcuts work in either mode. The configured layout is the initial layout for that workspace number on every monitor. A changed default applies to that number on every monitor on reload. Super+Space changes the layout of the selected monitor's active workspace. That choice survives reload while its configured default stays the same.
+Gaps are in logical pixels, from 0 to 256. By default, moving the pointer onto a window gives it keyboard focus. Set `focus = "click"` to use click-to-focus. The keyboard focus shortcuts work in either mode. Set `client_titlebars = true` to request app-drawn title bars from Wayland clients that support xdg-decoration. The default hides title bars for those clients. Custom headers and clients without xdg-decoration control their own appearance. The configured layout is the initial layout for that workspace number on every monitor. A changed default applies to that number on every monitor on reload. Super+Space changes the layout of the selected monitor's active workspace. That choice survives reload while its configured default stays the same.
 
 `master_count` sets the starting count for every workspace, from 0 to 32. In master-stack, **Super+I** adds a master tile and **Super+O** removes one on the selected monitor's active workspace. With a count of zero, the stack fills the width. When all tiles fit in the master column, that column fills the width. The shortcut changes survive reload while the configured default stays the same.
 
@@ -44,6 +45,9 @@ accent = "#89B4FA"
 
 [decoration]
 border_size = 2
+gradient = "horizontal"
+active_border_end = "#CC87F7"
+inactive_border_end = "#5E4778"
 rounding = 10
 inactive_border = "#45475A"
 active_opacity = 1.0
@@ -54,9 +58,9 @@ shadow_softness = 1.0
 shadow_color = [0.0, 0.0, 0.0, 0.5]
 ```
 
-Colors accept `#RRGGBB`, `#RRGGBBAA`, and `[red, green, blue, alpha]` with channels from 0 to 1. The accent supplies the active border color. Set `decoration.active_border` to override it. To switch presets, choose `dark`, `light`, `low-effects`, or `visual-effects` and reload. Explicit settings override presets. `low-effects` disables decorations, shadows, and animations and uses full window opacity. `visual-effects` enables blur on SceneFX.
+Colors accept `#RRGGBB`, `#RRGGBBAA`, and `[red, green, blue, alpha]` with channels from 0 to 1. The accent supplies the active border color. Set `decoration.active_border` to override it. To switch presets, choose `dark`, `light`, `low-effects`, `visual-effects`, or `vibrant` and reload. `vibrant` enables cyan-to-violet focused outlines, pop opening, fade closing, and zoom for the scratchpad. Explicit settings override presets. `low-effects` disables decorations, shadows, and animations and uses full window opacity. `visual-effects` enables blur on SceneFX.
 
-Use `theme.background_enabled` for the background, `decoration.enabled` for borders and rounding, and `decoration.shadows` for floating-window shadows. Set `border_size` from 0 to 20 and `rounding` and `shadow_size` from 0 to 64. `shadow_softness` ranges from 0.25 to 2.0. Rounding requires `opossumwm-fx`.
+Use `theme.background_enabled` for the background, `decoration.enabled` for borders and rounding, and `decoration.shadows` for floating-window shadows. Set `border_size` from 0 to 20. The default is zero. Choose `none`, `horizontal`, or `vertical` for `gradient`. Gradients blend from the border color to its corresponding `_end` color left to right or top to bottom. Gradients use square outlines in both builds. SceneFX supports rounded solid outlines. Set `rounding` and `shadow_size` from 0 to 64. `shadow_softness` ranges from 0.25 to 2.0. Rounding requires `opossumwm-fx`.
 
 ```toml
 [blur]
@@ -130,7 +134,7 @@ scratchpad = "scale"
 "Super+left" = "none"
 ```
 
-Use `Super`, `Shift`, `Ctrl`, and `Alt` with XKB key names such as `Return`, `space`, or `Left`. Mouse buttons are `left`, `right`, `middle`, `back`, and `forward`. Unspecified shortcuts retain their defaults. `none` removes an inherited shortcut. `exec:COMMAND` runs through `/bin/sh` on the compositor's Wayland display. The `launcher` action starts Fuzzel, with a centered Wofi fallback. To use Rofi, set `"Super+D" = "exec:rofi -show drun"`.
+Use `Super`, `Shift`, `Ctrl`, and `Alt` with XKB key names such as `Return`, `space`, or `Left`. Mouse buttons are `left`, `right`, `middle`, `back`, and `forward`. Unspecified shortcuts retain their defaults. `none` removes an inherited shortcut. `exec:COMMAND` runs through `/bin/sh` on the compositor's Wayland display. The `launcher` action starts Rofi with its own configuration. Use an `exec:` binding to change the launcher command.
 
 Other actions are `terminal`, `focus-next`, `close`, `cycle-layout`, `toggle-floating`, `fullscreen`, `maximize`, `scratchpad`, `store-scratchpad`, `keyboard-next`, `quit`, and `reload`. Use `workspace:1` through `workspace:9` to switch workspaces on the monitor under the pointer, or on the monitor selected with `focus-monitor-prev` or `focus-monitor-next` until the next pointer movement or click. Use `send:1` through `send:9` to move the focused window to a workspace on its current monitor. `promote-to-master` places the focused tile first in dwindle or master-stack. `master-count-increase` and `master-count-decrease` change the master count. Use `focus:left`, `move:left`, or `resize:left` with any of the four directions. `drag` and `drag-resize` are mouse actions for floating windows.
 
@@ -155,6 +159,7 @@ Keyboard and supported libinput touchpad settings apply on reload. Leave touchpa
 [[rules]]
 app_id = "kitty"
 output = "DP-2"
+border = false
 floating = true
 workspace = 2
 width = 720
@@ -164,7 +169,7 @@ y = 60
 opacity = 0.94
 ```
 
-Match an XDG app ID or an XWayland window class with `app_id`. Match a title with `title`. Matches are case-sensitive and accept shell patterns such as `proof.*`. If you set both, both must match. Later matching rules override individual fields. Set `output` to an exact monitor name from `wayland-info`. A window opens on that monitor's active workspace unless you also set `workspace` to a specific number. If the output is unavailable, the window uses its usual monitor. Width, height, `x`, and `y` apply to floating windows. Size or position fields imply floating unless a matching rule gives an explicit `floating` setting. Positions are relative to the output's origin and are clamped to the visible area. Placement applies as windows map. Reloading reapplies opacity to existing windows while preserving their placement.
+Match an XDG app ID or an XWayland window class with `app_id`. Match a title with `title`. Matches are case-sensitive and accept shell patterns such as `proof.*`. If you set both, both must match. Later matching rules override individual fields. Set `output` to an exact monitor name from `wayland-info`. A window opens on that monitor's active workspace unless you also set `workspace` to a specific number. If the output is unavailable, the window uses its usual monitor. Width, height, `x`, and `y` apply to floating windows. Size or position fields imply floating unless a matching rule gives an explicit `floating` setting. Positions are relative to the output's origin and are clamped to the visible area. Placement applies as windows map. Reloading reapplies opacity, `border`, and `titlebar` to existing windows. Set `border = false` to keep an app borderless when borders are enabled. Set `titlebar = true` to request an app-drawn title bar for a compatible Wayland app.
 
 ## Outputs
 

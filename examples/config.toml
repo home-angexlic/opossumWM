@@ -7,16 +7,20 @@
 # gaps_inner = 8
 # gaps_outer = 8
 # focus = "pointer"              # Set "click" to focus with mouse clicks
+# client_titlebars = false       # Compatible Wayland apps hide title bars by default
 # master_count = 1               # Starting number of master tiles
 
 [theme]
-# preset = "dark"
+# preset = "dark"                # Try "vibrant" for gradient borders and pop animations
 # background = "#0E131B"
 # accent = "#80ADF7"
 
 [decoration]
 # rounding = 10                  # SceneFX
-# border_size = 2
+# border_size = 0                # Set to 2 to show outlines
+# gradient = "none"              # none, horizontal, vertical
+# active_border_end = "#CC87F7"
+# inactive_border_end = "#5E4778"
 # active_border = "#80ADF7"
 # inactive_border = "#3D4D6E"
 # active_opacity = 1.0
@@ -68,6 +72,8 @@
 
 # [[rules]]
 # app_id = "my.app"
+# border = false
+# titlebar = true
 # output = "DP-2"                  # Exact output name from wayland-info
 # floating = true
 # workspace = 2

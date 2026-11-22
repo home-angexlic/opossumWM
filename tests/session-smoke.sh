@@ -85,39 +85,16 @@ xdotool key super+shift+F9
 wait_log "$log/wm.log" 'Keyboard layout: Russian'
 wait_log "$log/wm.log" 'wl_keyboard#[0-9]+.modifiers\([0-9]+, [0-9]+, [0-9]+, [0-9]+, 1\)'
 xdotool key super+d
-wait_log "$log/wm.log" 'New layer surface launcher'
-wait_log "$log/wm.log" 'zwlr_layer_surface_v1#[0-9]+.set_anchor\(0\)'
+wait_log "$log/wm.log" 'New layer surface rofi'
 xdotool key Escape
 xdotool key super+shift+F9
 wait_log "$log/wm.log" 'Keyboard layout: English'
 echo 'PASS: default session starts Foot and Waybar, and clients receive the configured keyboard group and repeat'
 
 xdotool mousemove --window "$window" 8 18 click 1
-wait_log "$log/wm.log" 'New layer surface launcher' 2
+wait_log "$log/wm.log" 'New layer surface rofi' 2
 xdotool key Escape
-if command -v wofi >/dev/null; then
-	mkdir "$log/wofi-only"
-	ln -s "$(command -v wofi)" "$log/wofi-only/wofi"
-	if command -v bwrap >/dev/null; then
-		ln -s "$(command -v bwrap)" "$log/wofi-only/bwrap"
-	fi
-	PATH="$log/wofi-only" WAYLAND_DEBUG=client "$wm" --launcher >"$log/wofi.log" 2>&1 &
-	wofi_pid=$!
-	pids+=("$wofi_pid")
-	wait_log "$log/wm.log" 'New layer surface wofi'
-	if grep -Eq 'zwlr_layer_surface_v1#[0-9]+.set_anchor\([1-9]' "$log/wofi.log"; then
-		echo "The default Wofi menu was not centered" >&2
-		exit 1
-	fi
-	if tr '\0' '\n' <"/proc/$wofi_pid/cmdline" | grep -x -- --style >/dev/null; then
-		echo "The Wofi fallback was launched with a stylesheet override" >&2
-		exit 1
-	fi
-	xdotool key Escape
-	wait "$wofi_pid" || test "$?" -eq 1
-	echo 'PASS: the Wofi fallback opens at the center as an overlay'
-fi
-echo 'PASS: the Waybar Applications button opens the centered Fuzzel overlay'
+echo 'PASS: the Waybar Applications button opens Rofi'
 
 cp "$log/keyboard.toml" "$log/initial.toml"
 sed -i 's/repeat_rate = 37/repeat_rate = 45/' "$log/keyboard.toml"

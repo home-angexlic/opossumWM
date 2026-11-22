@@ -2,7 +2,7 @@
 
 ## Try the desktop in a window
 
-The Arch package installs Foot, the default fonts, Waybar, Fuzzel, and Mako. From an existing Wayland session, run the packaged desktop in a window.
+The Arch package installs Foot, the default fonts, Waybar, Rofi, and Mako. From an existing Wayland session, run the packaged desktop in a window.
 
 ```sh
 opossumwm --nested --desktop
@@ -19,7 +19,7 @@ For a local Meson build, run this from the repository root.
 '
 ```
 
-Inside opossumWM, click a workspace in the bar or press **Super+1–9**. Press **Super+D** to open Fuzzel. In a Foot window, run `notify-send 'opossumWM' 'Hello from Mako'` and `grim ~/opossumwm.png`. Run `grim -g "$(slurp)" ~/opossumwm-region.png` to select an area before capturing it. You can also press **Super+Return** for a second terminal and type `firefox` if Firefox is installed.
+Inside opossumWM, click a workspace in the bar or press **Super+1–9**. Press **Super+D** to open Rofi. In a Foot window, run `notify-send 'opossumWM' 'Hello from Mako'` and `grim ~/opossumwm.png`. Run `grim -g "$(slurp)" ~/opossumwm-region.png` to select an area before capturing it. You can also press **Super+Return** for a second terminal and type `firefox` if Firefox is installed.
 
 Install `libnotify`, `grim`, and `slurp` for the notification and screenshot commands above.
 
@@ -90,14 +90,14 @@ cd packaging/portal-wlr
 makepkg -si
 ```
 
-Open a fresh opossumWM session from your login manager or with `opossumwm-session`. The package routes ScreenCast and Screenshot to the wlr backend and uses Fuzzel for monitor and window selection. In your app, open the screen-sharing dialog and choose a source. Apps control which source types they request.
+Open a fresh opossumWM session from your login manager or with `opossumwm-session`. The package routes ScreenCast and Screenshot to the wlr backend and uses Rofi for monitor and window selection. In your app, open the screen-sharing dialog and choose a source. Apps control which source types they request.
 
 If you already have a custom wlr portal chooser set to `none` or to a monitor-only Slurp command, use a menu chooser. Add these values under `[screencast]` in `${XDG_CONFIG_HOME:-~/.config}/xdg-desktop-portal-wlr/opossumwm`. If the wlr portal is already running, restart it from within opossumWM with `systemctl --user restart xdg-desktop-portal-wlr.service xdg-desktop-portal.service`.
 
 ```ini
 [screencast]
 chooser_type=dmenu
-chooser_cmd=fuzzel --dmenu --prompt 'Share: '
+chooser_cmd=rofi -dmenu -p 'Share'
 ```
 
 Window sharing captures the selected window's contents and subsurfaces, including when another window covers it or it moves to another workspace. Other windows, separate popup surfaces, panels, and the pointer stay out of the capture. Closing the window or locking the session ends its stream.

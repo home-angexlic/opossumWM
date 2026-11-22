@@ -67,18 +67,12 @@ bool desktop_terminal(bool replace) {
 }
 
 bool desktop_launcher(bool replace) {
-	if (command_available("fuzzel")) {
-		char *const fuzzel[] = {"fuzzel", NULL};
-		if (start_client(fuzzel, replace)) {
-			return true;
-		}
+	if (!command_available("rofi")) {
+		wlr_log(WLR_ERROR, "The application launcher is missing. Install rofi.");
+		return false;
 	}
-	if (command_available("wofi")) {
-		char *const wofi[] = {"wofi", "--show", "drun", NULL};
-		return start_client(wofi, replace);
-	}
-	wlr_log(WLR_ERROR, "No application launcher is available. Install fuzzel or wofi.");
-	return false;
+	char *const rofi[] = {"rofi", "-show", "drun", NULL};
+	return start_client(rofi, replace);
 }
 
 bool desktop_has_xwayland(void) {
@@ -219,12 +213,10 @@ bool desktop_doctor(const char *config_path, const struct config *config) {
 
 	if (launcher != NULL && launcher->action != BIND_LAUNCHER) {
 		puts("[info] Super+D has a custom binding.");
-	} else if (command_available("fuzzel")) {
-		puts("[ok] Fuzzel is available.");
-	} else if (command_available("wofi")) {
-		puts("[ok] Wofi is available as the launcher fallback.");
+	} else if (command_available("rofi")) {
+		puts("[ok] Rofi is available.");
 	} else {
-		puts("[fix] No default launcher is available. Run sudo pacman -S --needed fuzzel.");
+		puts("[fix] The launcher is missing. Run sudo pacman -S --needed rofi.");
 		ready = false;
 	}
 	if (!command_available("waybar")) {

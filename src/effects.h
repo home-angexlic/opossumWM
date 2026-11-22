@@ -11,17 +11,23 @@ struct wlr_renderer;
 struct wlr_scene_tree;
 struct wlr_surface;
 
+enum border_gradient { GRADIENT_NONE, GRADIENT_HORIZONTAL, GRADIENT_VERTICAL };
+enum { BORDER_GRADIENT_STEPS = 17 };
+
 struct effect_options {
 	struct animation_settings animations[ANIM_EVENT_COUNT];
 	bool decorations, shadows, blur, background_enabled;
 	int border_size, rounding, shadow_size;
+	enum border_gradient border_gradient;
 	float active_opacity, inactive_opacity, shadow_softness;
 	float blur_strength, blur_noise, blur_brightness, blur_saturation;
 	float active_border[4], inactive_border[4], background[4], shadow_color[4];
+	float active_border_end[4], inactive_border_end[4];
 	int blur_radius, blur_passes;
 };
 
 struct window_style {
+	struct wlr_scene_buffer *gradient_parts[4];
 #ifdef OPOSSUMWM_SCENEFX
 	struct wlr_scene_rect *border;
 	struct wlr_scene_shadow *shadow;
@@ -44,7 +50,7 @@ void effects_finish(struct server *server);
 void effects_window_update(struct server *server, struct window_style *style,
 	struct wlr_scene_tree *content, struct wlr_box geometry, double scale,
 	float life, float focus, float opacity,
-	bool framed, bool floating);
+	bool framed, bool floating, bool show_border);
 bool effects_surface_coords(struct wlr_scene_tree *content, struct wlr_surface *surface,
 	double x, double y, double *sx, double *sy);
 void effects_window_buffers(const struct effect_options *options, struct wlr_scene_tree *content,

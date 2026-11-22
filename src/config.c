@@ -204,8 +204,17 @@ static bool read_theme(toml_datum_t table, struct effect_options *effects) {
 			}
 		} else if (strcmp(preset.u.s, "visual-effects") == 0) {
 			effects->blur = true;
+		} else if (strcmp(preset.u.s, "vibrant") == 0) {
+			effects->border_size = 2;
+			effects->border_gradient = GRADIENT_HORIZONTAL;
+			memcpy(effects->background, (float[4]){0.045f, 0.055f, 0.09f, 1}, sizeof(effects->background));
+			memcpy(effects->active_border, (float[4]){0.30f, 0.84f, 0.89f, 1}, sizeof(effects->active_border));
+			effects->animations[ANIM_OPEN].style = STYLE_POP;
+			effects->animations[ANIM_CLOSE].style = STYLE_FADE;
+			effects->animations[ANIM_SCRATCHPAD].style = STYLE_ZOOM;
+			effects->animations[ANIM_FOCUS].duration_ms = 140;
 		} else if (strcmp(preset.u.s, "dark") != 0) {
-			return invalid(preset, "preset", "expected dark, light, low-effects, or visual-effects");
+			return invalid(preset, "preset", "expected dark, light, low-effects, visual-effects, or vibrant");
 		}
 	}
 	return read_color(table, "background", effects->background) &&
@@ -213,9 +222,25 @@ static bool read_theme(toml_datum_t table, struct effect_options *effects) {
 		read_color(table, "accent", effects->active_border);
 }
 
+static bool read_gradient(toml_datum_t table, struct effect_options *effects) {
+	toml_datum_t value = toml_get(table, "gradient");
+	if (value.type == TOML_UNKNOWN) {
+		return true;
+	}
+	static const char *const names[] = {"none", "horizontal", "vertical"};
+	int choice;
+	if (!read_choice(value, "gradient", names, 3, &choice, "expected none, horizontal, or vertical")) {
+		return false;
+	}
+	effects->border_gradient = (enum border_gradient)choice;
+	return true;
+}
+
 static bool read_decoration(toml_datum_t table, struct effect_options *effects) {
 	return check_table(table, "decoration", "enabled rounding border_size active_border inactive_border "
+		"gradient active_border_end inactive_border_end "
 		"active_opacity inactive_opacity shadows shadow_color shadow_size shadow_softness") &&
+		read_gradient(table, effects) &&
 		read_bool(table, "enabled", &effects->decorations) &&
 		read_bool(table, "shadows", &effects->shadows) &&
 		read_int(table, "rounding", &effects->rounding, 0, 64) &&
@@ -226,6 +251,8 @@ static bool read_decoration(toml_datum_t table, struct effect_options *effects) 
 		read_float(table, "inactive_opacity", &effects->inactive_opacity, 0, 1) &&
 		read_color(table, "active_border", effects->active_border) &&
 		read_color(table, "inactive_border", effects->inactive_border) &&
+		read_color(table, "active_border_end", effects->active_border_end) &&
+		read_color(table, "inactive_border_end", effects->inactive_border_end) &&
 		read_color(table, "shadow_color", effects->shadow_color);
 }
 
@@ -241,7 +268,8 @@ static bool read_blur(toml_datum_t table, struct effect_options *effects) {
 }
 
 static bool read_general(toml_datum_t table, struct config *config) {
-	if (!check_table(table, "general", "layout gaps_inner gaps_outer focus master_count") ||
+	if (!check_table(table, "general", "layout gaps_inner gaps_outer focus master_count client_titlebars") ||
+			!read_bool(table, "client_titlebars", &config->client_titlebars) ||
 			!read_int(table, "gaps_inner", &config->gaps_inner, 0, 256) ||
 			!read_int(table, "gaps_outer", &config->gaps_outer, 0, 256) ||
 			!read_int(table, "master_count", &config->master_count, 0, MASTER_COUNT_MAX)) {
@@ -573,7 +601,7 @@ static void default_bindings(struct config *config) {
 }
 
 static bool read_rule(toml_datum_t table, struct window_rule *rule) {
-	if (!check_table(table, "rules", "app_id title output floating workspace width height x y opacity")) {
+	if (!check_table(table, "rules", "app_id title output floating titlebar border workspace width height x y opacity")) {
 		return false;
 	}
 	toml_datum_t app_id = toml_get(table, "app_id"), title = toml_get(table, "title");
@@ -591,6 +619,8 @@ static bool read_rule(toml_datum_t table, struct window_rule *rule) {
 	}
 	int workspace = 1;
 	if (!read_bool(table, "floating", &place->floating) ||
+			!read_bool(table, "titlebar", &place->titlebar) ||
+			!read_bool(table, "border", &place->border) ||
 			!read_int(table, "workspace", &workspace, 1, WORKSPACE_COUNT) ||
 			!read_int(table, "width", &place->width, 1, 16384) ||
 			!read_int(table, "height", &place->height, 1, 16384) ||
@@ -603,6 +633,7 @@ static bool read_rule(toml_datum_t table, struct window_rule *rule) {
 	static const struct { const char *name; enum rule_field bit; } fields[] = {
 		{"floating", RULE_FLOATING}, {"workspace", RULE_WORKSPACE}, {"width", RULE_WIDTH},
 		{"height", RULE_HEIGHT}, {"x", RULE_X}, {"y", RULE_Y}, {"opacity", RULE_OPACITY},
+		{"titlebar", RULE_TITLEBAR}, {"border", RULE_BORDER},
 	};
 	for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i) {
 		if (toml_get(table, fields[i].name).type != TOML_UNKNOWN) {
@@ -626,7 +657,7 @@ static bool read_rules(toml_datum_t array, struct config *config) {
 }
 
 struct placement config_placement(const struct config *config, const char *app_id, const char *title) {
-	struct placement place = {.opacity = 1};
+	struct placement place = {.opacity = 1, .border = true};
 	for (size_t i = 0; i < config->rule_count; ++i) {
 		const struct window_rule *rule = &config->rules[i];
 		if ((rule->app_id != NULL && (app_id == NULL || fnmatch(rule->app_id, app_id, 0) != 0)) ||
@@ -643,6 +674,8 @@ struct placement config_placement(const struct config *config, const char *app_i
 		if (match->fields & RULE_X) { place.x = match->x; }
 		if (match->fields & RULE_Y) { place.y = match->y; }
 		if (match->fields & RULE_OPACITY) { place.opacity = match->opacity; }
+		if (match->fields & RULE_TITLEBAR) { place.titlebar = match->titlebar; }
+		if (match->fields & RULE_BORDER) { place.border = match->border; }
 	}
 	return place;
 }

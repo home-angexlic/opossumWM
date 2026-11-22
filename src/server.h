@@ -36,6 +36,7 @@ struct server {
 	bool locked, lock_ack_pending;
 	struct wl_list ghosts;
 	size_t ghost_count, ghost_pixels;
+	struct wlr_buffer *border_gradients[BORDER_GRADIENT_STEPS];
 #ifndef OPOSSUMWM_SCENEFX
 	struct wlr_buffer *shadow_textures[8];
 	float shadow_rgb[3], shadow_softness;
@@ -89,6 +90,7 @@ struct server {
 	struct wl_listener new_output;
 	struct wl_listener new_input;
 	struct wl_listener new_toplevel;
+	struct wl_listener new_decoration;
 	struct wl_listener capture_request;
 	struct wl_listener new_popup;
 	struct wl_listener new_layer_surface;

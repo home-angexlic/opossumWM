@@ -1,6 +1,6 @@
 # opossumWM
 
-opossumWM is an MIT-licensed tiling Wayland desktop for Linux. The Arch package starts with Foot, a Waybar panel, a centered app launcher, and notifications. Monitor and window sharing use xdg-desktop-portal-wlr 0.9.0 or later. An optional SceneFX build adds GPU rounded corners and background blur.
+opossumWM is an MIT-licensed tiling Wayland desktop for Linux. The Arch package starts with Foot, a Waybar panel, the Rofi app launcher, and notifications. Monitor and window sharing use xdg-desktop-portal-wlr 0.9.0 or later. An optional SceneFX build adds GPU rounded corners and background blur.
 
 ## Requirements
 
@@ -68,7 +68,7 @@ WLR_RENDERER=pixman ./build/opossumwm --nested --startup foot
 | --- | --- |
 | Hover or click a window | Focus the window |
 | Super+Return | Start a terminal |
-| Super+D | Open Fuzzel or the Wofi fallback |
+| Super+D | Open Rofi’s application menu |
 | Super+Shift+R | Reload the configuration |
 | Super+Tab or Super+arrow | Cycle focus or focus a window in that direction |
 | Super+Q | Ask the focused application to close |
@@ -104,7 +104,7 @@ From an existing Wayland desktop, start a separate opossumWM desktop in a window
 opossumwm --nested --desktop
 ```
 
-Use the workspace buttons in Waybar and press **Super+D** for the launcher. [Desktop preview](docs/opossumwm-0.7-desktop.png) · [Desktop setup, screenshots, locking, XWayland, and portals](docs/desktop.md)
+Use the workspace buttons in Waybar and press **Super+D** for Rofi. [Desktop preview](docs/opossumwm-0.7-desktop.png) · [Desktop setup, screenshots, locking, XWayland, and portals](docs/desktop.md)
 
 ## Configure and reload
 
@@ -156,7 +156,7 @@ opossumwm-fx --nested --startup foot --blur
 
 Open a second terminal with Super+Return, then press Super+V to float it over the first. Blur is opt-in and applies behind floating windows, which become partially translucent in this mode. Adjust the effect with `--blur-radius`, `--blur-passes`, or `--blur-strength`. Use `opossumwm` for Pixman and other standard wlroots renderers.
 
-The portable effects passed nested Arch testing. The SceneFX executable builds and detects a missing DRM device. Rounded-corner and blur rendering still need a GPU test.
+Compatible Wayland apps suppress their title bars by default. Window outlines default to zero pixels. Set `[theme]` with `preset = "vibrant"` for gradient outlines and livelier transitions. The portable effects passed nested Arch testing. The SceneFX executable builds and detects a missing DRM device. Rounded-corner and blur rendering still need a GPU test.
 
 ## Window management
 

@@ -34,12 +34,14 @@ enum rule_field {
 	RULE_X = 1 << 4,
 	RULE_Y = 1 << 5,
 	RULE_OPACITY = 1 << 6,
+	RULE_TITLEBAR = 1 << 7,
+	RULE_BORDER = 1 << 8,
 };
 
 struct placement {
 	unsigned int fields, workspace;
 	char *output;
-	bool floating;
+	bool floating, titlebar, border;
 	int width, height, x, y;
 	float opacity;
 };
@@ -74,7 +76,7 @@ struct config {
 	struct touchpad_options touchpad;
 	enum layout_kind layouts[WORKSPACE_COUNT];
 	int gaps_inner, gaps_outer, master_count;
-	bool focus_follows_mouse;
+	bool focus_follows_mouse, client_titlebars;
 	struct binding bindings[MAX_BINDINGS];
 	size_t binding_count;
 	struct window_rule rules[MAX_RULES];
