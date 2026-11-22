@@ -51,7 +51,7 @@ struct effect_options effects_default_options(void) {
 		.decorations = true,
 		.shadows = true,
 		.background_enabled = true,
-		.border_size = 0,
+		.border_size = 2,
 		.rounding = 10,
 		.shadow_size = 14,
 		.shadow_softness = 1,

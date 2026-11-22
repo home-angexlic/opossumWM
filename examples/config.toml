@@ -17,7 +17,7 @@
 
 [decoration]
 # rounding = 10                  # SceneFX
-# border_size = 0                # Set to 2 to show outlines
+# border_size = 2                # Set to 0 to hide outlines
 # gradient = "none"              # none, horizontal, vertical
 # active_border_end = "#CC87F7"
 # inactive_border_end = "#5E4778"

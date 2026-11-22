@@ -92,6 +92,18 @@ makepkg -si
 
 Open a fresh opossumWM session from your login manager or with `opossumwm-session`. The package routes ScreenCast and Screenshot to the wlr backend and uses Rofi for monitor and window selection. In your app, open the screen-sharing dialog and choose a source. Apps control which source types they request.
 
+In OBS Studio, add **Screen Capture (PipeWire)** for a monitor or **Window Capture (PipeWire)** for a single window. The **Video Capture Device** source lists cameras and capture cards. In Vesktop, join a call and use **Share Your Screen** to open the desktop chooser.
+
+If the chooser is missing after switching from another desktop, run these commands from a terminal inside the direct opossumWM session, then reopen the app.
+
+```sh
+systemctl --user start pipewire.socket wireplumber.service
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+systemctl --user restart xdg-desktop-portal-wlr.service xdg-desktop-portal.service
+```
+
+Run `opossumwm --doctor` to check the PipeWire socket and installed portal version.
+
 If you already have a custom wlr portal chooser set to `none` or to a monitor-only Slurp command, use a menu chooser. Add these values under `[screencast]` in `${XDG_CONFIG_HOME:-~/.config}/xdg-desktop-portal-wlr/opossumwm`. If the wlr portal is already running, restart it from within opossumWM with `systemctl --user restart xdg-desktop-portal-wlr.service xdg-desktop-portal.service`.
 
 ```ini

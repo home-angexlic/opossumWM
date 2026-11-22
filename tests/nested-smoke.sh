@@ -161,7 +161,7 @@ for y in range(0, height, 4):
             colors[rgb] += 1
 assert all(count > 100 for count in colors.values()), colors
 gap_pixel = lambda x: pixel.unpack_from(data, pixel_data + row_bytes * 300 + x * 4)[0] & 0xFFFFFF
-assert gap_pixel(7) == gap_pixel(0), "Default tiled window has a border"
+assert gap_pixel(7) != gap_pixel(0), "Default tiled window is missing its outline"
 PYTEST
 # The left and right tiles are 538 logical pixels wide at this output size.
 configure='xdg_toplevel#[0-9]+.configure'

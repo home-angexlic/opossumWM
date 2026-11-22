@@ -113,11 +113,21 @@ start_shared_window() {
 	pids+=("$shared_pid")
 }
 
+choose_portal_source() {
+	local previous=$1 name=$2
+	wait_log "$log/wm.log" 'New layer surface rofi' "$((previous + 1))"
+	sleep 0.15
+	xdotool type --clearmodifiers "$name"
+	xdotool key Return
+}
+
 start_window_share() {
-	local ready_path=$1
+	local ready_path=$1 previous
+	previous=$(grep -c 'New layer surface rofi' "$log/wm.log" || true)
 	python "$project/tests/portal-smoke.py" "$log/portal-stream" window "$ready_path" &
 	portal_pid=$!
 	pids+=("$portal_pid")
+	choose_portal_source "$previous" 'Shared window smoke test'
 	for ((i=0; i<140; ++i)); do
 		[[ -e $ready_path ]] && return
 		kill -0 "$portal_pid" 2>/dev/null || break
@@ -130,16 +140,7 @@ start_window_share() {
 if [[ ${OPOSSUM_TEST_PORTAL:-0} == 1 ]]; then
 	mkdir "$XDG_CONFIG_HOME/xdg-desktop-portal" "$XDG_CONFIG_HOME/xdg-desktop-portal-wlr"
 	cp "$project/packaging/session/opossumwm-portals.conf" "$XDG_CONFIG_HOME/xdg-desktop-portal/"
-	cat >"$log/choose-source" <<'CHOOSER'
-#!/bin/sh
-awk '
-	/^Monitor: WL-1/ { monitor = $0 }
-	/^Window: Shared window smoke test / { window = $0 }
-	END { if (window) print window; else if (monitor) print monitor }
-'
-CHOOSER
-	chmod +x "$log/choose-source"
-	printf '[screencast]\nchooser_type=dmenu\nchooser_cmd=%s\n' "$log/choose-source" >"$XDG_CONFIG_HOME/xdg-desktop-portal-wlr/config"
+	cp "$project/packaging/session/opossumwm-wlr.conf" "$XDG_CONFIG_HOME/xdg-desktop-portal-wlr/opossumwm"
 	pipewire >"$log/pipewire.log" 2>&1 &
 	pids+=("$!")
 	for ((i=0; i<90; ++i)); do
@@ -157,9 +158,12 @@ CHOOSER
 	cc -Wall -Wextra -Werror "$project/tests/portal-stream.c" -o "$log/portal-stream" \
 		$(pkg-config --cflags --libs libpipewire-0.3)
 	for trial in 1 2; do
+		previous=$(grep -c 'New layer surface rofi' "$log/wm.log" || true)
 		python "$project/tests/portal-smoke.py" "$log/portal-stream" monitor &
 		portal_pid=$!
 		pids+=("$portal_pid")
+		choose_portal_source "$previous" 'WL-1'
+		wait_log "$log/foot.log" 'wl_keyboard#[0-9]+.enter\(' "$((trial + 1))"
 		# Damage-driven monitor capture needs desktop updates while the consumer is connected.
 		for ((i=0; i<115; ++i)); do
 			if ! kill -0 "$portal_pid" 2>/dev/null; then break; fi
@@ -189,11 +193,14 @@ pids+=("$bar_pid")
 wait_log "$log/bar.log" 'ext_workspace_handle_v1#[0-9]+.name\("9"\)'
 wait_log "$log/foot.log" 'xdg_toplevel#[0-9]+.configure\(1084, 686,'
 enter='wl_keyboard#[0-9]+.enter\('
+leave='wl_keyboard#[0-9]+.leave\('
+enters=$(grep -Ec "$enter" "$log/foot.log")
+leaves=$(grep -Ec "$leave" "$log/foot.log" || true)
 xdotool key super+shift+2
-wait_log "$log/foot.log" 'wl_keyboard#[0-9]+.leave\('
+wait_log "$log/foot.log" "$leave" "$((leaves + 1))"
 xdotool mousemove --window "$window" 52 18 click 1
 wait_log "$log/bar.log" 'ext_workspace_handle_v1#[0-9]+.activate\('
-wait_log "$log/foot.log" "$enter" 2
+wait_log "$log/foot.log" "$enter" "$((enters + 1))"
 xdotool mousemove --window "$window" 540 400
 xdotool key super+f
 wait_log "$log/foot.log" 'xdg_toplevel#[0-9]+.configure\(1100, 740,'
@@ -201,13 +208,14 @@ xdotool key super+f
 wait_log "$log/foot.log" 'xdg_toplevel#[0-9]+.configure\(1084, 686,' 2
 echo 'PASS: Waybar lists nine workspaces, tiles respect the bar, clicking switches workspace, and fullscreen covers the bar'
 
+enters=$(grep -Ec "$enter" "$log/foot.log")
+leaves=$(grep -Ec "$leave" "$log/foot.log")
 xdotool key super+d
-wait_log "$log/wm.log" 'New layer surface rofi'
-wait_log "$log/foot.log" 'wl_keyboard#[0-9]+.leave\(' 2
+wait_log "$log/foot.log" "$leave" "$((leaves + 1))"
 xdotool type --clearmodifiers 'Opossum Smoke Test Item'
 xdotool key Return
 wait_log "$log/launch-result" '^Launched from Rofi$'
-wait_log "$log/foot.log" "$enter" 3
+wait_log "$log/foot.log" "$enter" "$((enters + 1))"
 xdotool type --clearmodifiers 'focus returned'
 xdotool key Return
 wait_log "$log/typed" '^focus returned$'

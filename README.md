@@ -156,7 +156,7 @@ opossumwm-fx --nested --startup foot --blur
 
 Open a second terminal with Super+Return, then press Super+V to float it over the first. Blur is opt-in and applies behind floating windows, which become partially translucent in this mode. Adjust the effect with `--blur-radius`, `--blur-passes`, or `--blur-strength`. Use `opossumwm` for Pixman and other standard wlroots renderers.
 
-Compatible Wayland apps suppress their title bars by default. Window outlines default to zero pixels. Set `[theme]` with `preset = "vibrant"` for gradient outlines and livelier transitions. The portable effects passed nested Arch testing. The SceneFX executable builds and detects a missing DRM device. Rounded-corner and blur rendering still need a GPU test.
+Compatible Wayland apps suppress their title bars by default. Window outlines default to two pixels. Set `[theme]` with `preset = "vibrant"` for gradient outlines and livelier transitions. The portable effects passed nested Arch testing. The SceneFX executable builds and detects a missing DRM device. Rounded-corner and blur rendering still need a GPU test.
 
 ## Window management
 

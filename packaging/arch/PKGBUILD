@@ -1,6 +1,6 @@
 pkgname=opossumwm
 pkgver=0.7.0
-pkgrel=5
+pkgrel=6
 pkgdesc='Tiling Wayland compositor with configurable effects and desktop integration'
 arch=('x86_64')
 license=('MIT')
@@ -20,7 +20,7 @@ optdepends=('swaybg: wallpaper'
             'xdg-desktop-portal-gtk: general desktop dialogs'
             'scenefx: OpenGL effects with opossumwm-fx')
 source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('4b3946f19ad0cd00e1273781b8b228359af81b49271123a998a2a106248265a9')
+sha256sums=('a5fc113541f31f933b2ff5b5e1f45f571c055e08f5f4ca4383a94bf35b0dcc13')
 
 build() {
   arch-meson "$pkgname-$pkgver" build -Dscenefx=enabled
