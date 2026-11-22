@@ -72,8 +72,8 @@ WLR_RENDERER=pixman ./build/opossumwm --nested --startup foot
 | Super+Shift+R | Reload the configuration |
 | Super+Tab or Super+arrow | Cycle focus or focus a window in that direction |
 | Super+Q | Ask the focused application to close |
-| Super+1–9 | Switch workspace |
-| Super+Shift+1–9 | Send the focused window to another workspace |
+| Super+1–9 | Switch workspaces on the monitor under the pointer |
+| Super+Shift+1–9 | Send the focused window to a workspace on its current monitor |
 | Super+Space | Cycle this workspace through dwindle, master-stack, and monocle |
 | Super+Shift+Space | Cycle the configured keyboard layouts |
 | Super+V | Toggle tiling and floating |
@@ -158,7 +158,8 @@ The portable effects passed nested Arch testing. The SceneFX executable builds a
 ## Window management
 
 - **Dwindle** divides the remaining area along its longer side for each successive tile. **Master-stack** places the first tile beside a vertical stack. **Monocle** gives the tiled windows the same area and raises the focused one. Tiles use eight-pixel gaps.
-- All outputs switch to the same numbered workspace. Each workspace remembers its layout and focus. Within it, each output tiles the windows assigned to that output. Windows relocate to an available output when their output closes.
+- Each monitor has its own workspaces 1–9, with a separate layout and remembered focus for each workspace. Super+1–9 switches the monitor under the pointer. Super+Shift+1–9 sends the focused window to another workspace on its current monitor. Waybar buttons switch workspaces on the monitor that shows them.
+- When a monitor is disconnected, its active workspace's windows move to the active workspace of an available monitor. Windows from its other workspaces keep their workspace numbers.
 - To try multiple outputs in a nested session, use `opossumwm --nested --outputs 2 --startup foot`. The parent compositor places the resulting host windows.
 - Fullscreen hides other windows on that output. Maximizing fills the output while keeping other windows available.
 - Send a visible scratchpad window to another workspace to return it to regular window management and free the scratchpad slot.

@@ -16,11 +16,12 @@ host_pid=
 wm_pid=
 demo_pid=
 multi_pid=
+bar_pid=
 cleanup() {
 	local status=$?
 	trap - EXIT
 	local pid
-	for pid in "$multi_pid" "$demo_pid" "$wm_pid" "$host_pid"; do
+	for pid in "$bar_pid" "$multi_pid" "$demo_pid" "$wm_pid" "$host_pid"; do
 		if [[ -n $pid ]]; then
 			kill "$pid" 2>/dev/null || true
 			wait "$pid" || true
@@ -231,23 +232,114 @@ wait "$demo_pid"
 demo_pid=
 echo "PASS: Weston titlebar menu configured, grabbed and dismissed through xdg_popup"
 
-# Nest a second compositor so closing either of its host windows removes one
-# virtual output while the other keeps running.
+# The parent puts the two child host windows in the upper and lower right tiles.
+# Use different bindings in the child so the parent passes them through.
+cat >"$log/multi.toml" <<'TOML'
+[keys]
+"Alt+1" = "workspace:1"
+"Alt+2" = "workspace:2"
+"Alt+3" = "workspace:3"
+"Alt+4" = "workspace:4"
+"Alt+Shift+4" = "send:4"
+TOML
 WAYLAND_DISPLAY="$socket" WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested --outputs 2 \
-	--startup 'exec env WAYLAND_DEBUG=client foot -c /dev/null -a proof.migration 2>"$OPOSSUM_QA/migration.log"' \
+	--config "$log/multi.toml" --verbose \
 	>"$log/multi.stdout" 2>"$log/multi.log" &
 multi_pid=$!
 wait_log "$log/multi.stdout" '^WAYLAND_DISPLAY='
 multi_socket=$(sed -n 's/^WAYLAND_DISPLAY=//p' "$log/multi.stdout")
 WAYLAND_DISPLAY="$multi_socket" wayland-info >"$log/multi-before.log"
 test "$(grep -c "interface: 'wl_output'" "$log/multi-before.log")" -eq 2
+
+cat >"$log/bar.jsonc" <<'JSON'
+{"layer":"top","height":32,"modules-left":["ext/workspaces"],
+ "ext/workspaces":{"format":"{name}","on-click":"activate","all-outputs":false,"sort-by-id":true}}
+JSON
+cat >"$log/bar.css" <<'CSS'
+* { padding: 0; margin: 0; }
+#workspaces button { min-width: 32px; }
+CSS
+WAYLAND_DISPLAY="$multi_socket" WAYLAND_DEBUG=client waybar -c "$log/bar.jsonc" -s "$log/bar.css" \
+	>"$log/multi-bar.log" 2>&1 &
+bar_pid=$!
+wait_count "$log/multi-bar.log" 'ext_workspace_group_handle_v1#[0-9]+.workspace_enter\(' 18
+test "$(sed -nE 's/.*ext_workspace_group_handle_v1#[0-9]+.output_enter\((wl_output#[0-9]+)\).*/\1/p' \
+	"$log/multi-bar.log" | sort -u | wc -l)" -eq 2
+
+# The nested backend reports absolute motion after entering a different host
+# window. Move within the destination window before clicking or typing.
+point_in_host() {
+	xdotool mousemove --window "$host_window" "$(($1 + 5))" "$2" sleep 0.05 \
+		mousemove --window "$host_window" "$1" "$2"
+}
+
+point_in_host 800 180
+xdotool click 1
+WAYLAND_DISPLAY="$multi_socket" WAYLAND_DEBUG=client foot -c /dev/null -a proof.migration \
+	-o colors-dark.background=253e5b 2>"$log/migration.log" &
 wait_log "$log/migration.log" 'wl_surface#[0-9]+.enter\(wl_output'
+wait_log "$log/migration.log" "$enter"
+
+point_in_host 800 550
+xdotool click 1 key alt+3
+WAYLAND_DISPLAY="$multi_socket" WAYLAND_DEBUG=client foot -c /dev/null -a proof.other-output \
+	-o colors-dark.background=254b3d 2>"$log/other-output.log" &
+wait_log "$log/other-output.log" "$enter"
+
+output_color() {
+	local output=$1 color=$2 expected=$3
+	for (( attempt=0; attempt<20; attempt++ )); do
+		WAYLAND_DISPLAY="$multi_socket" grim -o "$output" -t ppm "$log/$output.ppm"
+		if python - "$log/$output.ppm" "$color" "$expected" <<'PYTEST'
+import sys
+from pathlib import Path
+image = Path(sys.argv[1]).read_bytes().split(b"\n", 3)[3]
+present = image.count(bytes.fromhex(sys.argv[2])) > 100
+raise SystemExit(present != (sys.argv[3] == "present"))
+PYTEST
+		then return 0; fi
+		sleep 0.1
+	done
+	echo "Expected color $color to be $expected on $output" >&2
+	return 1
+}
+
+output_color WL-1 253e5b present
+output_color WL-2 254b3d present
+point_in_host 800 180
+xdotool click 1 key alt+2
+output_color WL-1 253e5b absent
+output_color WL-2 254b3d present
+after_key "$log/migration.log" "$enter" alt+1
+
+# Click workspace 1 on the lower monitor. The upper monitor keeps its workspace
+# and keyboard focus. Click workspace 3 on the lower monitor to bring it back.
+leaves=$(grep -Ec "$leave" "$log/migration.log" || true)
+point_in_host 570 390
+xdotool click 1
+wait_log "$log/multi-bar.log" 'ext_workspace_handle_v1#[0-9]+.activate\('
+output_color WL-2 254b3d absent
+output_color WL-1 253e5b present
+test "$(grep -Ec "$leave" "$log/migration.log" || true)" -eq "$leaves"
+point_in_host 634 390
+xdotool click 1
+output_color WL-2 254b3d present
+
+xdotool key alt+shift+4
+output_color WL-1 253e5b absent
+output_color WL-2 254b3d present
+point_in_host 800 180
+after_key "$log/migration.log" "$enter" alt+4
+output_color WL-1 253e5b present
+output_color WL-2 254b3d present
+echo "PASS: independent monitor workspaces, local Waybar clicks, window sending and focus restoration"
+
 migrating_surface=$(sed -nE 's/.*get_xdg_surface\(new id xdg_surface#[0-9]+, (wl_surface#[0-9]+)\).*/\1/p' "$log/migration.log" | sed -n '1p')
 test -n "$migrating_surface"
 migration_enter="$migrating_surface.enter\(wl_output"
 wait_log "$log/migration.log" "$migration_enter"
 enters=$(grep -Ec "$migration_enter" "$log/migration.log")
-xdotool mousemove --window "$host_window" 800 180
+point_in_host 800 180
 xdotool click 1
 xdotool key super+q
 for (( attempt=0; attempt<60; attempt++ )); do
@@ -257,10 +349,15 @@ for (( attempt=0; attempt<60; attempt++ )); do
 done
 test "$(grep -c "interface: 'wl_output'" "$log/multi-after.log")" -eq 1
 wait_count "$log/migration.log" "$migration_enter" "$((enters + 1))"
+wait_log "$log/multi-bar.log" 'ext_workspace_group_handle_v1#[0-9]+.removed\('
+output_color WL-2 253e5b present
+output_color WL-2 254b3d present
 xdotool key super+q
 wait "$multi_pid"
 multi_pid=
-echo "PASS: two nested outputs, client relocation and session survival after one output closes"
+wait "$bar_pid" || true
+bar_pid=
+echo "PASS: closing one output migrates its visible windows to the surviving active workspace"
 
 timeout 5 env WAYLAND_DISPLAY="$socket" wl-copy 'opossumWM clipboard' 2>"$log/wl-copy.log"
 copied=$(timeout 5 env WAYLAND_DISPLAY="$socket" wl-paste --no-newline)

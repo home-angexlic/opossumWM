@@ -29,7 +29,7 @@ focus = "click"
 "3" = "monocle"
 ```
 
-Gaps are in logical pixels, from 0 to 256. Set `focus = "pointer"` to focus a window as you move the pointer onto it. The keyboard focus shortcuts work in either mode. A changed configured layout applies to that workspace on reload. A layout you selected with Super+Space is preserved when its configured default is unchanged.
+Gaps are in logical pixels, from 0 to 256. Set `focus = "pointer"` to focus a window as you move the pointer onto it. The keyboard focus shortcuts work in either mode. The configured layout is the initial layout for that workspace number on every monitor. A changed default applies to that number on every monitor on reload. Super+Space changes the layout of the selected monitor's active workspace. That choice survives reload while its configured default stays the same.
 
 ## Colors and effects
 
@@ -129,7 +129,7 @@ scratchpad = "scale"
 
 Use `Super`, `Shift`, `Ctrl`, and `Alt` with XKB key names such as `Return`, `space`, or `Left`. Mouse buttons are `left`, `right`, `middle`, `back`, and `forward`. Unspecified shortcuts retain their defaults. `none` removes an inherited shortcut. `exec:COMMAND` runs through `/bin/sh` on the compositor's Wayland display. The `launcher` action starts Fuzzel, with a centered Wofi fallback. To use Rofi, set `"Super+D" = "exec:rofi -show drun -location 0"`.
 
-Other actions are `terminal`, `focus-next`, `close`, `cycle-layout`, `toggle-floating`, `fullscreen`, `maximize`, `scratchpad`, `store-scratchpad`, `keyboard-next`, `quit`, and `reload`. Use `workspace:1` through `workspace:9` to switch, or `send:1` through `send:9` to move the focused window. Use `focus:left`, `move:left`, or `resize:left` with any of the four directions. `drag` and `drag-resize` are mouse actions for floating windows.
+Other actions are `terminal`, `focus-next`, `close`, `cycle-layout`, `toggle-floating`, `fullscreen`, `maximize`, `scratchpad`, `store-scratchpad`, `keyboard-next`, `quit`, and `reload`. Use `workspace:1` through `workspace:9` to switch the monitor under the pointer. Use `send:1` through `send:9` to move the focused window to a workspace on its current monitor. Use `focus:left`, `move:left`, or `resize:left` with any of the four directions. `drag` and `drag-resize` are mouse actions for floating windows.
 
 Use XKB layout names separated by commas and press **Super+Shift+Space** to cycle. Keys without a shortcut in the current layout can still use the first layout's shortcuts. The optional `variant` and `options` strings use XKB names. `repeat_rate` is repeats per second from 0 to 100, where 0 disables repeat. `repeat_delay` is the delay in milliseconds from 0 to 5000.
 
@@ -160,7 +160,7 @@ y = 60
 opacity = 0.94
 ```
 
-Match an XDG app ID or an XWayland window class with `app_id`. Match a title with `title`. Matches are case-sensitive and accept shell patterns such as `proof.*`. If you set both, both must match. Later matching rules override individual fields. Width, height, `x`, and `y` apply to floating windows; size or position fields imply floating unless a matching rule gives an explicit `floating` setting. Positions are relative to the output's origin and are clamped to the visible area. Placement applies as windows map. Reloading reapplies opacity to existing windows while preserving their placement.
+Match an XDG app ID or an XWayland window class with `app_id`. Match a title with `title`. Matches are case-sensitive and accept shell patterns such as `proof.*`. If you set both, both must match. Later matching rules override individual fields. A `workspace` rule selects a workspace on the monitor where the window opens. Width, height, `x`, and `y` apply to floating windows. Size or position fields imply floating unless a matching rule gives an explicit `floating` setting. Positions are relative to the output's origin and are clamped to the visible area. Placement applies as windows map. Reloading reapplies opacity to existing windows while preserving their placement.
 
 ## Outputs
 

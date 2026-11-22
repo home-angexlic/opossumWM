@@ -11,7 +11,7 @@ opossumWM uses C17 and the wlroots 0.20 API. This keeps access to the compositor
 | `src/view.c` | Manage XDG lifecycles, workspace membership, focus, fullscreen, floating geometry, scratchpad and layout application |
 | `src/layout.c` | Calculate tile rectangles from an output rectangle, layout type, tile count and split percentage |
 | `src/layer.c` | Arrange panels and overlays, reserve output space, and focus layer-shell clients |
-| `src/workspace.c` | Publish the numbered workspaces and handle workspace activation from clients |
+| `src/workspace.c` | Publish one workspace group per output and handle workspace activation from clients |
 | `src/lock.c` | Route lock surfaces and wait for a presented locked frame on each output |
 | `src/animation.c` | Sample monotonic animation timelines and interpolate visual geometry and opacity |
 | `src/effects.c` | Maintain decoration nodes, shadow textures, SceneFX effect nodes and retained window frames |

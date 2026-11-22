@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: MIT */
+#include <limits.h>
 #include <stdlib.h>
 #include <wlr/config.h>
 #include <wlr/types/wlr_compositor.h>
@@ -15,7 +16,7 @@
 #include <wlr/xwayland/shell.h>
 #endif
 #include "capture.h"
-#include "server.h"
+#include "output.h"
 
 enum view_mode {
 	VIEW_NORMAL,
@@ -42,6 +43,7 @@ struct view {
 	float focus_mix, focus_start, focus_target, opacity;
 	bool revealing;
 	enum animation_event reveal_event;
+	int reveal_x, reveal_y;
 	struct wlr_output *output;
 	unsigned int workspace;
 	bool mapped, floating, scratch_hidden;
@@ -177,6 +179,43 @@ static void set_shown(struct view *view, bool shown) {
 	wlr_scene_node_set_enabled(&view->tree->node, shown);
 }
 
+static int clamp(int value, int low, int high) {
+	return value < low ? low : value > high ? high : value;
+}
+
+static void contain_workspace_slide(struct view *view, struct appearance visual,
+		int *dx, int *dy, bool outgoing) {
+	struct server *server = view->server;
+	if ((*dx == 0 && *dy == 0) || wl_list_length(&server->outputs) < 2) {
+		return;
+	}
+	struct wlr_box bounds;
+	wlr_output_layout_get_box(server->output_layout, view->output, &bounds);
+	int width = (int)lround(visual.box.width * visual.scale);
+	int height = (int)lround(visual.box.height * visual.scale);
+	int left = clamp(visual.box.x - bounds.x, 0, INT_MAX);
+	int top = clamp(visual.box.y - bounds.y, 0, INT_MAX);
+	int right = clamp(bounds.x + bounds.width - visual.box.x - width, 0, INT_MAX);
+	int bottom = clamp(bounds.y + bounds.height - visual.box.y - height, 0, INT_MAX);
+	const struct animation_settings *settings = &server->config.effects.animations[ANIM_WORKSPACE];
+	if (settings->curve == CURVE_SPRING) {
+		/* Spring progress can overshoot the destination in either slide. */
+		if (outgoing) {
+			left /= 2;
+			top /= 2;
+			right /= 2;
+			bottom /= 2;
+		} else {
+			left = clamp(left, 0, right);
+			top = clamp(top, 0, bottom);
+			right = left;
+			bottom = top;
+		}
+	}
+	*dx = clamp(*dx, -left, right);
+	*dy = clamp(*dy, -top, bottom);
+}
+
 static void animate_geometry(struct view *view, struct wlr_box box, bool changed,
 		enum animation_event event) {
 	struct server *server = view->server;
@@ -203,8 +242,9 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 		view->from.opacity = settings->style == STYLE_SCALE ? 1 : 0.18f;
 		int dx, dy;
 		if (event == ANIM_WORKSPACE) {
-			dx = server->workspace_slide_x;
-			dy = server->workspace_slide_y;
+			dx = view->reveal_x;
+			dy = view->reveal_y;
+			contain_workspace_slide(view, view->from, &dx, &dy, false);
 		} else {
 			animation_offset(settings, 0, 24, &dx, &dy);
 		}
@@ -263,6 +303,13 @@ void view_focus(struct server *server, struct view *view) {
 	if (server->stopping || server->locked || server->focused_layer != NULL || (view != NULL && !visible(view))) {
 		return;
 	}
+	if (view != NULL) {
+		struct output *output = output_find(server, view->output);
+		server->selected_output = view->output;
+		if (output != NULL) {
+			output->workspaces[view->workspace].focused = view;
+		}
+	}
 	if (server->focused_view != view) {
 		if (wlr_seat_keyboard_has_grab(server->seat)) {
 			wlr_seat_keyboard_end_grab(server->seat);
@@ -273,7 +320,6 @@ void view_focus(struct server *server, struct view *view) {
 		}
 		server->focused_view = view;
 		if (view != NULL) {
-			server->workspaces[server->workspace].focused = view;
 			wlr_scene_node_raise_to_top(&view->tree->node);
 			activate_view(view, true);
 			animate_focus(view, true);
@@ -345,17 +391,31 @@ bool view_surface_coords(struct view *view, struct wlr_surface *surface,
 }
 
 struct wlr_output *view_placement_output(struct server *server) {
-	struct wlr_output *output = wlr_output_layout_output_at(server->output_layout,
+	struct wlr_output *device = wlr_output_layout_output_at(server->output_layout,
 		server->cursor->x, server->cursor->y);
-	return output != NULL ? output : wlr_output_layout_get_center_output(server->output_layout);
+	if (output_find(server, device) != NULL && device->enabled) {
+		return device;
+	}
+	device = server->selected_output;
+	if (output_find(server, device) != NULL && device->enabled) {
+		return device;
+	}
+	device = wlr_output_layout_get_center_output(server->output_layout);
+	if (output_find(server, device) != NULL && device->enabled) {
+		return device;
+	}
+	struct output *output;
+	wl_list_for_each(output, &server->outputs, link) {
+		if (output->device->enabled) {
+			return output->device;
+		}
+	}
+	return NULL;
 }
 
-static bool on_workspace(struct view *view, struct server *server, struct wlr_output *output) {
-	return !view->scratch_hidden && view->workspace == server->workspace && view->output == output;
-}
-
-static int clamp(int value, int low, int high) {
-	return value < low ? low : value > high ? high : value;
+static bool on_workspace(struct view *view, struct output *output) {
+	return output != NULL && view->output == output->device &&
+		!view->scratch_hidden && view->workspace == output->workspace;
 }
 
 static void keep_on_output(struct wlr_box *box, struct wlr_box area) {
@@ -413,13 +473,18 @@ static void present(struct view *view, struct wlr_box box, enum animation_event 
 }
 
 static struct view *first_visible(struct server *server) {
-	struct workspace *workspace = &server->workspaces[server->workspace];
-	if (visible(workspace->focused)) {
-		return workspace->focused;
+	struct output *output = output_find(server, server->selected_output);
+	if (output != NULL && output->device->enabled) {
+		struct view *focused = output->workspaces[output->workspace].focused;
+		if (visible(focused)) {
+			return focused;
+		}
+	} else {
+		output = NULL;
 	}
 	struct view *view;
 	wl_list_for_each_reverse(view, &server->views, link) {
-		if (visible(view)) {
+		if (visible(view) && (output == NULL || view->output == output->device)) {
 			return view;
 		}
 	}
@@ -430,11 +495,12 @@ void view_restore_focus(struct server *server) {
 	view_focus(server, first_visible(server));
 }
 
-static void reflow_output(struct server *server, struct wlr_output *output, enum animation_event event) {
+static void reflow_output(struct output *output, enum animation_event event, int dx, int dy) {
+	struct server *server = output->server;
 	struct view *view, *fullscreen = NULL;
 	size_t tiled = 0;
 	wl_list_for_each(view, &server->views, link) {
-		if (!on_workspace(view, server, output)) {
+		if (!on_workspace(view, output)) {
 			continue;
 		}
 		if (view->mode == VIEW_FULLSCREEN) {
@@ -445,22 +511,24 @@ static void reflow_output(struct server *server, struct wlr_output *output, enum
 	}
 
 	struct wlr_box area;
-	output_usable_box(server, output, &area);
+	output_usable_box(server, output->device, &area);
 	if (area.width == 0 || area.height == 0) {
 		return;
 	}
-	struct workspace *ws = &server->workspaces[server->workspace];
+	struct workspace *ws = &output->workspaces[output->workspace];
 	struct layout layout;
 	layout_begin(&layout, area, ws->layout, tiled, ws->split,
 		server->config.gaps_inner, server->config.gaps_outer);
 	wl_list_for_each(view, &server->views, link) {
-		if (!on_workspace(view, server, output)) {
+		if (!on_workspace(view, output)) {
 			continue;
 		}
 		bool shown = fullscreen == NULL || view == fullscreen;
 		if (shown && !visible(view) && event == ANIM_WORKSPACE) {
 			view->revealing = true;
 			view->reveal_event = ANIM_WORKSPACE;
+			view->reveal_x = dx;
+			view->reveal_y = dy;
 		}
 		set_shown(view, shown);
 		struct wlr_scene_tree *layer = view->mode == VIEW_FULLSCREEN ? server->fullscreen_layer : server->view_layer;
@@ -469,7 +537,7 @@ static void reflow_output(struct server *server, struct wlr_output *output, enum
 		}
 		if (view->mode == VIEW_FULLSCREEN) {
 			struct wlr_box full;
-			wlr_output_layout_get_box(server->output_layout, output, &full);
+			wlr_output_layout_get_box(server->output_layout, output->device, &full);
 			present(view, full, event);
 		} else if (view->mode == VIEW_MAXIMIZED) {
 			present(view, area, event);
@@ -484,6 +552,17 @@ static void reflow_output(struct server *server, struct wlr_output *output, enum
 	}
 }
 
+static void finish_reflow(struct server *server) {
+	if (server->pointer_view != NULL && !visible(server->pointer_view)) {
+		input_cancel_pointer_grab(server);
+	}
+	if (!visible(server->focused_view) ||
+			(server->selected_output != NULL && server->focused_view->output != server->selected_output)) {
+		view_restore_focus(server);
+	}
+	input_refresh_pointer(server);
+}
+
 static void reflow(struct server *server, enum animation_event event) {
 	if (server->stopping) {
 		return;
@@ -493,32 +572,29 @@ static void reflow(struct server *server, enum animation_event event) {
 		if (view->output == NULL) {
 			view->output = view_placement_output(server);
 		}
-		if (view->output == NULL || !view->output->enabled ||
-				!on_workspace(view, server, view->output)) {
+		struct output *output = output_find(server, view->output);
+		if (!on_workspace(view, output) || !output->device->enabled) {
 			set_shown(view, false);
 		}
 	}
-	struct wlr_output_layout_output *output;
-	wl_list_for_each(output, &server->output_layout->outputs, link) {
-		if (output->output->enabled) {
-			reflow_output(server, output->output, event);
+	struct output *output;
+	wl_list_for_each(output, &server->outputs, link) {
+		if (output->device->enabled) {
+			reflow_output(output, event, 0, 0);
 		}
 	}
-	if (server->pointer_view != NULL && !visible(server->pointer_view)) {
-		input_cancel_pointer_grab(server);
-	}
-	if (!visible(server->focused_view)) {
-		view_focus(server, first_visible(server));
-	}
-	input_refresh_pointer(server);
+	finish_reflow(server);
 }
 
 void view_update_config(struct server *server, const struct config *previous) {
-	for (size_t i = 0; i < WORKSPACE_COUNT; ++i) {
-		if (server->config.layouts[i] != previous->layouts[i]) {
-			struct workspace *workspace = &server->workspaces[i];
-			workspace->layout = server->config.layouts[i];
-			workspace->split = workspace->layout == LAYOUT_MASTER ? 55 : 50;
+	struct output *output;
+	wl_list_for_each(output, &server->outputs, link) {
+		for (size_t i = 0; i < WORKSPACE_COUNT; ++i) {
+			if (server->config.layouts[i] != previous->layouts[i]) {
+				struct workspace *workspace = &output->workspaces[i];
+				workspace->layout = server->config.layouts[i];
+				workspace->split = workspace->layout == LAYOUT_MASTER ? 55 : 50;
+			}
 		}
 	}
 	effects_clear_snapshots(server, NULL);
@@ -559,51 +635,105 @@ static void handle_layout_change(struct wl_listener *listener, void *data) {
 	view_schedule_layout(server);
 }
 
-void view_output_removed(struct server *server, struct wlr_output *output) {
-	effects_clear_snapshots(server, output);
+void view_output_removed(struct output *output) {
+	struct server *server = output->server;
+	struct wlr_output *device = output->device;
+	effects_clear_snapshots(server, device);
 	if (server->shell == NULL || server->stopping) {
 		return;
 	}
+	struct wlr_output *replacement = view_placement_output(server);
+	struct output *target = output_find(server, replacement);
+	if (server->selected_output == device) {
+		server->selected_output = replacement;
+	}
+	bool fullscreen[WORKSPACE_COUNT] = {0};
 	struct view *view;
 	wl_list_for_each(view, &server->views, link) {
-		if (view->output == output) {
-			if (server->drag_view == view) {
-				view_end_drag(server, false);
+		if (view->output == replacement && view->mode == VIEW_FULLSCREEN) {
+			fullscreen[view->workspace] = true;
+		}
+	}
+	wl_list_for_each(view, &server->views, link) {
+		if (view->output != device) {
+			continue;
+		}
+		if (server->drag_view == view) {
+			view_end_drag(server, false);
+		}
+		set_shown(view, false);
+		view->output = replacement;
+		if (view->workspace == output->workspace) {
+			view->workspace = target != NULL ? target->workspace : 0;
+		}
+		if (view->mode == VIEW_FULLSCREEN) {
+			if (fullscreen[view->workspace]) {
+				view->mode = VIEW_NORMAL;
 			}
-			view->output = NULL;
+			fullscreen[view->workspace] = true;
+		}
+		if (view == server->focused_view && target != NULL) {
+			target->workspaces[view->workspace].focused = view;
 		}
 	}
 	view_schedule_layout(server);
 }
 
 static void forget_focus(struct view *view) {
-	struct workspace *ws = &view->server->workspaces[view->workspace];
-	if (ws->focused == view) {
-		ws->focused = NULL;
+	struct output *output = output_find(view->server, view->output);
+	if (output != NULL && output->workspaces[view->workspace].focused == view) {
+		output->workspaces[view->workspace].focused = NULL;
 	}
 }
 
-void view_switch_workspace(struct server *server, unsigned int index) {
-	if (server->locked || index == server->workspace || index >= WORKSPACE_COUNT) {
+static void relocate_view(struct view *view, struct output *output, unsigned int workspace) {
+	forget_focus(view);
+	view->output = output->device;
+	view->workspace = workspace;
+	if (view->server->focused_view == view) {
+		view->server->selected_output = view->output;
+		output->workspaces[workspace].focused = view;
+	}
+}
+
+void view_switch_workspace(struct output *output, unsigned int index, bool focus) {
+	if (output == NULL || index >= WORKSPACE_COUNT || !output->device->enabled) {
 		return;
 	}
-	view_end_drag(server, false);
+	struct server *server = output->server;
+	if (server->locked || server->stopping) {
+		return;
+	}
+	if (focus) {
+		server->selected_output = output->device;
+	}
+	if (index == output->workspace) {
+		finish_reflow(server);
+		return;
+	}
+	if (server->drag_view != NULL && server->drag_view->output == output->device) {
+		view_end_drag(server, false);
+	}
 	const struct animation_settings *settings = &server->config.effects.animations[ANIM_WORKSPACE];
-	animation_offset(settings, index > server->workspace ? 96 : -96, 0,
-		&server->workspace_slide_x, &server->workspace_slide_y);
-	effects_clear_snapshots(server, NULL);
-	if (settings->duration_ms != 0) {
-		struct view *view;
-		wl_list_for_each_reverse(view, &server->views, link) {
-			if (visible(view)) {
+	int dx, dy;
+	animation_offset(settings, index > output->workspace ? 96 : -96, 0, &dx, &dy);
+	effects_clear_snapshots(server, output->device);
+	output->workspace = index;
+	struct view *view;
+	wl_list_for_each_reverse(view, &server->views, link) {
+		if (view->output == output->device && !on_workspace(view, output)) {
+			if (settings->duration_ms != 0 && visible(view)) {
+				int exit_x = -dx, exit_y = -dy;
+				contain_workspace_slide(view, view->visual, &exit_x, &exit_y, true);
 				effects_snapshot(server, view->output, view->content, view->visual,
-					-server->workspace_slide_x, -server->workspace_slide_y, ANIM_WORKSPACE);
+					exit_x, exit_y, ANIM_WORKSPACE);
 			}
+			set_shown(view, false);
 		}
 	}
-	server->workspace = index;
-	workspace_update_active(server);
-	reflow(server, ANIM_WORKSPACE);
+	workspace_update_active(output);
+	reflow_output(output, ANIM_WORKSPACE, dx, dy);
+	finish_reflow(server);
 }
 
 void view_send_to_workspace(struct server *server, unsigned int index) {
@@ -612,17 +742,25 @@ void view_send_to_workspace(struct server *server, unsigned int index) {
 		return;
 	}
 	view_end_drag(server, false);
-	forget_focus(view);
 	if (server->scratchpad == view) {
 		server->scratchpad = NULL;
 	}
-	view->workspace = index;
-	server->workspaces[index].focused = view;
+	struct output *output = output_find(server, view->output);
+	if (output != NULL) {
+		relocate_view(view, output, index);
+	}
 	reflow(server, ANIM_EVENT_COUNT);
 }
 
 void view_cycle_layout(struct server *server) {
-	struct workspace *ws = &server->workspaces[server->workspace];
+	struct output *output = output_find(server, server->selected_output);
+	if (output == NULL) {
+		output = output_find(server, view_placement_output(server));
+	}
+	if (output == NULL) {
+		return;
+	}
+	struct workspace *ws = &output->workspaces[output->workspace];
 	ws->layout = (ws->layout + 1) % LAYOUT_COUNT;
 	ws->split = ws->layout == LAYOUT_MASTER ? 55 : 50;
 	reflow(server, ANIM_EVENT_COUNT);
@@ -724,16 +862,15 @@ void view_store_scratchpad(struct server *server) {
 
 void view_toggle_scratchpad(struct server *server) {
 	struct view *view = server->scratchpad;
-	if (view == NULL) {
+	struct output *output = output_find(server, view_placement_output(server));
+	if (view == NULL || output == NULL) {
 		return;
 	}
-	if (!view->scratch_hidden && view->workspace == server->workspace) {
+	if (on_workspace(view, output)) {
 		hide_scratchpad(view);
 		return;
 	}
-	forget_focus(view);
-	view->workspace = server->workspace;
-	view->output = view_placement_output(server);
+	relocate_view(view, output, output->workspace);
 	view->scratch_hidden = false;
 	view->revealing = true;
 	view->reveal_event = ANIM_SCRATCHPAD;
@@ -816,12 +953,17 @@ void view_direction(struct server *server, int dx, int dy, bool move, bool resiz
 			struct wlr_output *target = wlr_output_layout_output_at(server->output_layout,
 				view->float_box.x + view->float_box.width / 2.0,
 				view->float_box.y + view->float_box.height / 2.0);
-			if (target != NULL) {
-				view->output = target;
+			struct output *output = output_find(server, target);
+			if (output != NULL && target != view->output) {
+				relocate_view(view, output, output->workspace);
 			}
 		}
 	} else if (resize) {
-		struct workspace *ws = &server->workspaces[server->workspace];
+		struct output *output = output_find(server, view->output);
+		if (output == NULL) {
+			return;
+		}
+		struct workspace *ws = &output->workspaces[view->workspace];
 		ws->split = clamp(ws->split + (dx + dy) * 5, 20, 80);
 	} else {
 		struct view *target = neighbor(view, dx, dy, true);
@@ -829,9 +971,13 @@ void view_direction(struct server *server, int dx, int dy, bool move, bool resiz
 			return;
 		}
 		if (target->output != view->output) {
-			struct wlr_output *output = target->output;
-			target->output = view->output;
-			view->output = output;
+			struct output *source = output_find(server, view->output);
+			struct output *destination = output_find(server, target->output);
+			if (source == NULL || destination == NULL) {
+				return;
+			}
+			relocate_view(target, source, source->workspace);
+			relocate_view(view, destination, destination->workspace);
 		} else {
 			struct wl_list marker;
 			wl_list_insert(&view->link, &marker);
@@ -898,9 +1044,9 @@ void view_end_drag(struct server *server, bool relocate) {
 		wlr_xdg_toplevel_set_resizing(view->toplevel, false);
 	}
 	if (relocate) {
-		struct wlr_output *output = view_placement_output(server);
-		if (output != NULL) {
-			view->output = output;
+		struct output *output = output_find(server, view_placement_output(server));
+		if (output != NULL && output->device != view->output) {
+			relocate_view(view, output, output->workspace);
 		}
 		reflow(server, ANIM_EVENT_COUNT);
 	}
@@ -912,14 +1058,17 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 	view->mapped = true;
 	view->revealing = true;
 	view->reveal_event = ANIM_OPEN;
-	view->workspace = server->workspace;
 	view->output = view_placement_output(server);
+	struct output *target = output_find(server, view->output);
+	view->workspace = target != NULL ? target->workspace : 0;
 	if (parent != NULL && parent->mapped) {
 		view->output = parent->output;
 		view->workspace = parent->workspace;
 	}
-	if (output != NULL && wlr_output_layout_get(server->output_layout, output) != NULL) {
+	target = output_find(server, output);
+	if (target != NULL && view->output != output) {
 		view->output = output;
+		view->workspace = target->workspace;
 	}
 	view->float_box = (struct wlr_box){0, 0, geometry.width, geometry.height};
 	struct placement place = config_placement(&server->config, view_app_id(view), view_title(view));
@@ -1068,9 +1217,9 @@ static void handle_request_fullscreen(struct wl_listener *listener, void *data) 
 	(void)data;
 	struct view *view = wl_container_of(listener, view, request_fullscreen);
 	if (view->mapped) {
-		struct wlr_output *output = view->toplevel->requested.fullscreen_output;
-		if (output != NULL && wlr_output_layout_get(view->server->output_layout, output) != NULL) {
-			view->output = output;
+		struct output *output = output_find(view->server, view->toplevel->requested.fullscreen_output);
+		if (output != NULL && output->device != view->output) {
+			relocate_view(view, output, visible(view) ? output->workspace : view->workspace);
 		}
 		set_mode(view, view->toplevel->requested.fullscreen ? VIEW_FULLSCREEN :
 			view->mode == VIEW_FULLSCREEN ? VIEW_NORMAL : view->mode);
@@ -1504,10 +1653,6 @@ bool view_init(struct server *server) {
 	listen_for(&server->shell->events.new_toplevel, &server->new_toplevel, handle_new_toplevel);
 	listen_for(&server->shell->events.new_popup, &server->new_popup, handle_new_popup);
 	listen_for(&server->output_layout->events.change, &server->layout_change, handle_layout_change);
-	for (unsigned int i = 0; i < WORKSPACE_COUNT; i++) {
-		server->workspaces[i].layout = server->config.layouts[i];
-		server->workspaces[i].split = server->config.layouts[i] == LAYOUT_MASTER ? 55 : 50;
-	}
 	return true;
 }
 

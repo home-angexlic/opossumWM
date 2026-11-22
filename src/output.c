@@ -8,24 +8,7 @@
 #include <wlr/types/wlr_output_layout.h>
 #include "scene.h"
 #include <wlr/util/log.h>
-#include "server.h"
-
-struct output {
-	struct wl_list link;
-	struct server *server;
-	struct wlr_output *device;
-	struct wlr_scene_output *scene_output;
-	struct wlr_scene_rect *background;
-	struct wlr_scene_rect *lock_blank;
-	struct wlr_box usable;
-	bool usable_set;
-	bool lock_waiting, lock_submitted;
-	uint32_t lock_commit_seq;
-	struct wl_listener frame;
-	struct wl_listener present;
-	struct wl_listener request_state;
-	struct wl_listener destroy;
-};
+#include "output.h"
 
 void output_begin_lock(struct server *server) {
 	struct output *output;
@@ -68,7 +51,7 @@ static void handle_present(struct wl_listener *listener, void *data) {
 	}
 }
 
-static struct output *find_output(struct server *server, struct wlr_output *device) {
+struct output *output_find(struct server *server, struct wlr_output *device) {
 	struct output *output;
 	wl_list_for_each(output, &server->outputs, link) {
 		if (output->device == device) {
@@ -79,7 +62,7 @@ static struct output *find_output(struct server *server, struct wlr_output *devi
 }
 
 void output_usable_box(struct server *server, struct wlr_output *device, struct wlr_box *box) {
-	struct output *output = find_output(server, device);
+	struct output *output = output_find(server, device);
 	if (output != NULL && output->usable_set) {
 		*box = output->usable;
 	} else {
@@ -88,7 +71,7 @@ void output_usable_box(struct server *server, struct wlr_output *device, struct 
 }
 
 void output_set_usable_box(struct server *server, struct wlr_output *device, struct wlr_box box) {
-	struct output *output = find_output(server, device);
+	struct output *output = output_find(server, device);
 	if (output != NULL) {
 		output->usable = box;
 		output->usable_set = true;
@@ -180,8 +163,8 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&output->destroy.link);
 	wl_list_remove(&output->link);
 	layer_output_removed(server, output->device);
-	workspace_output_removed(server, output->device);
-	view_output_removed(server, output->device);
+	workspace_output_removed(output);
+	view_output_removed(output);
 	if (output->background != NULL) {
 		wlr_scene_node_destroy(&output->background->node);
 	}
@@ -357,7 +340,7 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
 	}
 	output->lock_waiting = server->locked;
 	wl_list_insert(&server->outputs, &output->link);
-	workspace_output_added(server, device);
+	workspace_output_added(output);
 	view_schedule_layout(server);
 	listen_for(&device->events.frame, &output->frame, handle_frame);
 	listen_for(&device->events.present, &output->present, handle_present);

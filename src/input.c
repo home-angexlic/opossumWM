@@ -16,6 +16,7 @@
 #include <wlr/types/wlr_idle_notify_v1.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xcursor_manager.h>
@@ -23,7 +24,7 @@
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon.h>
 #include "desktop.h"
-#include "server.h"
+#include "output.h"
 
 struct input_keyboard {
 	struct wl_list link;
@@ -136,7 +137,10 @@ static bool execute_binding(struct server *server, const struct binding *binding
 	case BIND_STORE_SCRATCHPAD: view_store_scratchpad(server); break;
 	case BIND_QUIT: wl_display_terminate(server->display); break;
 	case BIND_RELOAD: server_reload_config(server); break;
-	case BIND_WORKSPACE: view_switch_workspace(server, (unsigned int)binding->x); break;
+	case BIND_WORKSPACE:
+		view_switch_workspace(output_find(server, view_placement_output(server)),
+			(unsigned int)binding->x, true);
+		break;
 	case BIND_SEND: view_send_to_workspace(server, (unsigned int)binding->x); break;
 	case BIND_FOCUS:
 	case BIND_MOVE:
@@ -326,6 +330,17 @@ static void add_pointer(struct server *server, struct wlr_input_device *device) 
 	pointer->device = device;
 	configure_touchpad(device, &server->config.touchpad);
 	wlr_cursor_attach_input_device(server->cursor, device);
+	if (wlr_input_device_is_wl(device)) {
+		const char *name = wlr_pointer_from_input_device(device)->output_name;
+		struct output *output;
+		wl_list_for_each(output, &server->outputs, link) {
+			if (name != NULL && strcmp(name, output->device->name) == 0) {
+				/* Its absolute coordinates are relative to one host window. */
+				wlr_cursor_map_input_to_output(server->cursor, device, output->device);
+				break;
+			}
+		}
+	}
 	listen_for(&device->events.destroy, &pointer->destroy, handle_pointer_destroy);
 	wl_list_insert(&server->pointers, &pointer->link);
 	update_capabilities(server);

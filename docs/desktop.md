@@ -23,7 +23,7 @@ Inside opossumWM, click a workspace in the bar or press **Super+1–9**. Press *
 
 Install `libnotify`, `grim`, and `slurp` for the notification and screenshot commands above.
 
-The example Waybar config uses `ext/workspaces`. A fixed group of nine workspaces spans all connected outputs. Each output reserves its own panel space. Tiled and maximized windows respect that space. Fullscreen windows cover the bar while overlay surfaces can still appear above fullscreen.
+The example Waybar config uses `ext/workspaces` with `all-outputs` set to `false`. Each bar shows the nine workspaces for its monitor. Clicking a workspace on one monitor leaves the workspace selection on other monitors alone. Each monitor reserves its own panel space. Tiled and maximized windows respect that space. Fullscreen windows cover the bar while overlay surfaces can still appear above fullscreen.
 
 ## Start a direct session
 

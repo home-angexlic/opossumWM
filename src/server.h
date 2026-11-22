@@ -12,15 +12,9 @@ struct input_keyboard;
 struct layer_surface;
 struct wlr_surface;
 struct view;
+struct output;
 struct wlr_output;
 struct wlr_xdg_popup;
-
-struct workspace {
-	struct view *focused;
-	struct wlr_ext_workspace_handle_v1 *handle;
-	enum layout_kind layout;
-	int split;
-};
 
 struct server {
 	struct wl_display *display;
@@ -50,7 +44,6 @@ struct server {
 	struct effect_overrides effect_overrides;
 	const char *config_path;
 	bool config_optional;
-	int workspace_slide_x, workspace_slide_y;
 	struct wlr_scene_output_layout *scene_layout;
 	struct wlr_seat *seat;
 	struct wlr_cursor *cursor;
@@ -69,9 +62,8 @@ struct server {
 	struct layer_surface *focused_layer;
 	struct input_keyboard *active_keyboard;
 	xkb_layout_index_t keyboard_group;
-	struct workspace workspaces[WORKSPACE_COUNT];
-	unsigned int workspace;
-	struct wlr_ext_workspace_group_handle_v1 *workspace_group;
+	struct wlr_output *selected_output;
+	struct wlr_ext_workspace_manager_v1 *workspace_manager;
 	struct view *scratchpad;
 
 	struct view *drag_view;
@@ -145,9 +137,9 @@ void layer_refresh_focus(struct server *server);
 struct wlr_surface *layer_keyboard_surface(struct server *server);
 bool workspaces_init(struct server *server);
 void workspaces_finish(struct server *server);
-void workspace_output_added(struct server *server, struct wlr_output *output);
-void workspace_output_removed(struct server *server, struct wlr_output *output);
-void workspace_update_active(struct server *server);
+void workspace_output_added(struct output *output);
+void workspace_output_removed(struct output *output);
+void workspace_update_active(struct output *output);
 bool lock_init(struct server *server);
 void lock_finish(struct server *server);
 void lock_arrange(struct server *server);
@@ -167,7 +159,7 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 void view_focus(struct server *server, struct view *view);
 void view_focus_next(struct server *server);
 void view_close_focused(struct server *server);
-void view_switch_workspace(struct server *server, unsigned int index);
+void view_switch_workspace(struct output *output, unsigned int index, bool focus);
 void view_send_to_workspace(struct server *server, unsigned int index);
 void view_cycle_layout(struct server *server);
 void view_toggle_floating(struct server *server);
@@ -176,7 +168,7 @@ void view_toggle_maximized(struct server *server);
 void view_toggle_scratchpad(struct server *server);
 void view_store_scratchpad(struct server *server);
 void view_direction(struct server *server, int dx, int dy, bool move, bool resize);
-void view_output_removed(struct server *server, struct wlr_output *output);
+void view_output_removed(struct output *output);
 bool view_start_drag(struct view *view, uint32_t edges);
 void view_drag_motion(struct server *server);
 void view_end_drag(struct server *server, bool relocate);

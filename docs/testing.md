@@ -27,19 +27,19 @@ WAYLAND_DISPLAY=wayland-N wayland-info
 2. Send the focused terminal to workspace 2 with Super+Shift+2. Switch with Super+2, type in that terminal, and return with Super+1.
 3. Toggle floating with Super+V. Hold Super and drag the window with either mouse button to move or resize it. Toggle fullscreen with Super+F and restore the window.
 4. Press Super+Shift+S to stash the focused window. Super+S shows and hides it.
-5. For nested output testing, start with `--outputs 2`. Close one host window and check that its clients relocate to the remaining output.
+5. For nested output testing, start with `--outputs 2`. Put a window on each output. Change workspaces on one with Super+1–9 or Waybar and verify that the other stays on its current workspace. Close one host window and check that its visible clients relocate to the active workspace on the remaining output.
 
 ## Automated Arch smoke test
 
 The test runs a separate Weston parent under Xvfb. opossumWM and its clients communicate over Wayland. Install the optional test tools on Arch and pass the built binary to the script.
 
 ```sh
-sudo pacman -Syu --needed weston xorg-server-xvfb xorg-xauth xorg-xwd xdotool python ttf-dejavu wayland-utils wl-clipboard
-xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
-  timeout 70 ./tests/nested-smoke.sh ./build/opossumwm
+sudo pacman -Syu --needed weston xorg-server-xvfb xorg-xauth xorg-xwd xdotool python ttf-dejavu wayland-utils wl-clipboard waybar grim
+dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  timeout 100 ./tests/nested-smoke.sh ./build/opossumwm
 ```
 
-Passed on Arch Linux x86_64 with wlroots 0.20.2 and Pixman. The test reads rendered pixels from two Foot clients. It checks the three layouts, workspace focus, tile movement and resizing, fullscreen, maximize, floating drag, and the scratchpad. It also closes a nested output and checks that a client enters the remaining output, opens and dismisses a Weston XDG popup, checks clipboard transfer, and verifies socket cleanup on exit, SIGTERM, and parent disconnect. The same checks passed with AddressSanitizer and UndefinedBehaviorSanitizer. Leak detection was disabled for that run.
+The test reads rendered pixels from two Foot clients. It checks the three layouts, workspace focus, tile movement and resizing, fullscreen, maximize, floating drag, and the scratchpad. A second nested compositor verifies that keyboard switches and Waybar clicks control each monitor separately, and that visible windows migrate to the active workspace of the surviving monitor. The suite also checks XDG popup dismissal, clipboard transfer, and socket cleanup on exit, SIGTERM, and parent disconnect.
 
 ## Visual effects checks
 
