@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <wlr/types/wlr_keyboard.h>
@@ -659,7 +660,10 @@ static bool read_rules(toml_datum_t array, struct config *config) {
 }
 
 struct placement config_placement(const struct config *config, const char *app_id, const char *title) {
-	struct placement place = {.opacity = 1, .border = true, .allow_fullscreen = true};
+	struct placement place = {
+		.opacity = 1, .border = true,
+		.allow_fullscreen = app_id == NULL || strcasecmp(app_id, "steam") != 0,
+	};
 	for (size_t i = 0; i < config->rule_count; ++i) {
 		const struct window_rule *rule = &config->rules[i];
 		if ((rule->app_id != NULL && (app_id == NULL || fnmatch(rule->app_id, app_id, 0) != 0)) ||

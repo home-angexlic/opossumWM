@@ -255,6 +255,9 @@ cat >"$log/multi.toml" <<'TOML'
 "Alt+comma" = "focus-monitor-prev"
 "Alt+period" = "focus-monitor-next"
 
+[mouse]
+"Alt+left" = "drag"
+
 [[rules]]
 app_id = "proof.migration"
 output = "disconnected-test-output"
@@ -363,6 +366,27 @@ after_key "$log/migration.log" "$enter" alt+4
 output_color WL-1 253e5b present
 output_color WL-2 254b3d present
 echo "PASS: independent monitor workspaces, local Waybar clicks, window sending and focus restoration"
+
+# The nested host grabs its own output window while the mouse is held.
+# Verify carrying and releasing a tile across workspaces on that output.
+point_in_host 800 180
+before=$(grep -Ec "$configure\(3[0-9][0-9], 2[0-9][0-9]," "$log/migration.log" || true)
+xdotool keydown Alt_L mousedown 1 sleep 0.15 mousemove --window "$host_window" 720 180 \
+	key 2 sleep 0.2 mouseup 1 keyup Alt_L
+wait_count "$log/migration.log" "$configure\(3[0-9][0-9], 2[0-9][0-9]," "$((before + 1))"
+output_color WL-1 253e5b present
+xdotool key alt+4
+output_color WL-1 253e5b absent
+xdotool key alt+2
+output_color WL-1 253e5b present
+point_in_host 720 180
+xdotool keydown Alt_L mousedown 1 sleep 0.15 key 4 sleep 0.2 mouseup 1 keyup Alt_L
+output_color WL-1 253e5b present
+xdotool key alt+2
+output_color WL-1 253e5b absent
+xdotool key alt+4
+output_color WL-1 253e5b present
+echo "PASS: a tiled window shrinks into a floating window and follows the mouse grab across workspaces"
 
 migrating_surface=$(sed -nE 's/.*get_xdg_surface\(new id xdg_surface#[0-9]+, (wl_surface#[0-9]+)\).*/\1/p' "$log/migration.log" | sed -n '1p')
 test -n "$migrating_surface"

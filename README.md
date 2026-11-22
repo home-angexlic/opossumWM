@@ -83,7 +83,9 @@ WLR_RENDERER=pixman ./build/opossumwm --nested --startup foot
 | Super+F or Super+M | Toggle fullscreen or maximize |
 | Super+Shift+arrow | Move a floating window or swap two tiled windows |
 | Super+Ctrl+arrow | Resize a floating window or adjust the main tile split |
-| Super+left drag / Super+right drag | Move or resize a floating window |
+| Super+left drag | Move a window freely, including between monitors. A tile becomes a smaller floating window |
+| Super+1–9 during a left drag | Carry the window to a numbered workspace |
+| Super+right drag | Resize a floating window |
 | Super+Shift+S | Put the focused window in the single-window scratchpad |
 | Super+S | Show or hide the scratchpad window |
 | Super+Shift+Escape | End the opossumWM session |

@@ -143,8 +143,7 @@ static bool execute_binding(struct server *server, const struct binding *binding
 	case BIND_QUIT: wl_display_terminate(server->display); break;
 	case BIND_RELOAD: server_reload_config(server); break;
 	case BIND_WORKSPACE:
-		view_switch_workspace(output_find(server, view_placement_output(server)),
-			(unsigned int)binding->x, true);
+		view_switch_workspace_key(server, (unsigned int)binding->x);
 		break;
 	case BIND_SEND: view_send_to_workspace(server, (unsigned int)binding->x); break;
 	case BIND_FOCUS:
@@ -156,7 +155,7 @@ static bool execute_binding(struct server *server, const struct binding *binding
 	case BIND_DRAG:
 	case BIND_DRAG_RESIZE:
 		return view != NULL && view_start_drag(view, binding->action == BIND_DRAG_RESIZE ?
-			WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM : 0);
+			WLR_EDGE_RIGHT | WLR_EDGE_BOTTOM : 0, binding->action == BIND_DRAG);
 	}
 	return true;
 }
@@ -420,7 +419,7 @@ static void route_pointer(struct server *server, uint32_t time, bool moved) {
 			view != server->focused_view && !wlr_seat_pointer_has_grab(server->seat)) {
 		view_focus(server, view);
 	}
-	if (surface == NULL) {
+	if (surface == NULL || view_blocks_input(view)) {
 		wlr_seat_pointer_notify_clear_focus(server->seat);
 	} else {
 		wlr_seat_pointer_notify_enter(server->seat, surface, sx, sy);
@@ -504,6 +503,12 @@ static void handle_button(struct wl_listener *listener, void *data) {
 		const struct binding *binding = config_binding(&server->config, true,
 			binding_modifiers(keyboard), event->button);
 		if (!server->locked && binding != NULL && execute_binding(server, binding, view)) {
+			server->blocked_button = event->button;
+			wlr_seat_pointer_notify_clear_focus(server->seat);
+			return;
+		}
+		if (view_blocks_input(view)) {
+			view_focus(server, view);
 			server->blocked_button = event->button;
 			wlr_seat_pointer_notify_clear_focus(server->seat);
 			return;
