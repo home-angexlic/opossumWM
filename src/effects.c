@@ -20,7 +20,8 @@ enum {
 	BORDER_RAMP_SIZE = 256,
 	MAX_GHOSTS = 12,
 	MAX_GHOST_BUFFERS = 32,
-	MAX_GHOST_PIXELS = 12 * 1024 * 1024,
+	/* Leave room for one 4K window without retaining a second full-size frame. */
+	MAX_GHOST_PIXELS = 9 * 1024 * 1024,
 };
 
 struct ghost {
@@ -57,7 +58,7 @@ struct effect_options effects_default_options(void) {
 		.shadow_size = 14,
 		.shadow_softness = 1,
 		.active_opacity = 1,
-		.inactive_opacity = 0.94f,
+		.inactive_opacity = 1,
 		.active_border = {0.50f, 0.68f, 0.97f, 1},
 		.inactive_border = {0.24f, 0.30f, 0.43f, 1},
 		.active_border_end = {0.80f, 0.53f, 0.97f, 1},
@@ -234,9 +235,18 @@ static bool configure_renderer_effects(struct server *server, const struct effec
 			options->blur_noise, options->blur_brightness, 1, options->blur_saturation);
 	}
 #else
-	if (!options->shadows || (server->shadow_textures[0] != NULL &&
+	if (!options->shadows) {
+		for (size_t i = 0; i < 8; ++i) {
+			if (server->shadow_textures[i] != NULL) {
+				wlr_buffer_drop(server->shadow_textures[i]);
+				server->shadow_textures[i] = NULL;
+			}
+		}
+		return true;
+	}
+	if (server->shadow_textures[0] != NULL &&
 			memcmp(server->shadow_rgb, options->shadow_color, sizeof(server->shadow_rgb)) == 0 &&
-			server->shadow_softness == options->shadow_softness)) {
+			server->shadow_softness == options->shadow_softness) {
 		return true;
 	}
 	struct wlr_buffer *textures[8];
@@ -797,13 +807,28 @@ void effects_schedule(struct wlr_output *output) {
 	}
 }
 
+static void destroy_ghost(struct server *server, struct ghost *ghost);
+
+static void expire_ghosts(struct server *server, uint64_t now) {
+	struct ghost *ghost, *next;
+	wl_list_for_each_safe(ghost, next, &server->ghosts, link) {
+		if (now >= ghost->motion.started && now - ghost->motion.started >= ghost->motion.duration) {
+			destroy_ghost(server, ghost);
+		}
+	}
+}
+
 void effects_snapshot(struct server *server, struct wlr_output *output,
 		struct wlr_scene_tree *content, struct appearance from, int dx, int dy,
 		enum animation_event event, struct wlr_scene_tree *parent) {
 	const struct animation_settings *settings = effects_animation(&server->config.effects, event);
 	uint64_t now = animation_now();
 	if (settings->duration_ms == 0 || server->ghost_layer == NULL || now == 0 || server->stopping || output == NULL ||
-			!output->enabled || from.opacity == 0 || server->ghost_count >= MAX_GHOSTS) {
+			!output->enabled || from.opacity == 0) {
+		return;
+	}
+	expire_ghosts(server, now);
+	if (server->ghost_count >= MAX_GHOSTS) {
 		return;
 	}
 	struct ghost *ghost = calloc(1, sizeof(*ghost));

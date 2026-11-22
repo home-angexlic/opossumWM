@@ -25,7 +25,7 @@
 # active_border = "#80ADF7"
 # inactive_border = "#3D4D6E"
 # active_opacity = 1.0
-# inactive_opacity = 0.94
+# inactive_opacity = 1.0        # Set below 1 to dim unfocused windows
 # shadows = true
 # shadow_color = "#00000080"
 # shadow_size = 14

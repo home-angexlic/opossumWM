@@ -140,7 +140,7 @@ opossumwm --nested --startup foot --animation-ms 240 --animation-curve spring
 | `--no-animations` | Disable animation timelines. |
 | `--no-decorations` | Disable borders and the styled background. It also disables SceneFX corner rounding. |
 | `--no-shadows` | Disable floating window shadows. |
-| `--inactive-opacity P` | Set opacity for unfocused windows from 0 to 1. The default is 0.94. |
+| `--inactive-opacity P` | Set opacity for unfocused windows from 0 to 1. The default is 1.0. |
 
 To run with the plain Phase 2 appearance, use all four switches below.
 

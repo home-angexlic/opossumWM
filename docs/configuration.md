@@ -63,6 +63,8 @@ shadow_color = [0.0, 0.0, 0.0, 0.5]
 
 Colors accept `#RRGGBB`, `#RRGGBBAA`, and `[red, green, blue, alpha]` with channels from 0 to 1. The accent supplies the active border color. Set `decoration.active_border` to override it. To switch presets, choose `dark`, `light`, `low-effects`, `visual-effects`, `vibrant`, or `graphite` and reload. `graphite` uses warm gradient outlines, fully opaque windows, and short fades and layout transitions. `vibrant` enables cyan-to-violet focused outlines, pop opening, fade closing, and zoom for the scratchpad. Explicit settings override presets. `low-effects` disables decorations, shadows, and animations and uses full window opacity. `visual-effects` enables blur on SceneFX.
 
+Windows are opaque by default. Set `inactive_opacity` below 1 if you want to dim unfocused windows.
+
 Use `theme.background_enabled` for the background, `decoration.enabled` for borders and rounding, and `decoration.shadows` for floating-window shadows. Set `border_size` from 0 to 20. The default is two pixels. Set it to zero to hide window outlines. Choose `none`, `horizontal`, or `vertical` for `gradient`. Gradients blend from the border color to its corresponding `_end` color left to right or top to bottom. Gradients use square outlines in both builds. SceneFX supports rounded solid outlines. Set `rounding` and `shadow_size` from 0 to 64. `shadow_softness` ranges from 0.25 to 2.0. Rounding requires `opossumwm-fx`.
 
 ```toml
