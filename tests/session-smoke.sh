@@ -84,8 +84,11 @@ xdotool windowfocus "$window" mousemove --window "$window" 540 410
 xdotool key super+shift+F9
 wait_log "$log/wm.log" 'Keyboard layout: Russian'
 wait_log "$log/wm.log" 'wl_keyboard#[0-9]+.modifiers\([0-9]+, [0-9]+, [0-9]+, [0-9]+, 1\)'
+leave='wl_keyboard#[0-9]+.leave\('
+leaves=$(grep -Ec "$leave" "$log/wm.log" || true)
 xdotool key super+d
 wait_log "$log/wm.log" 'New layer surface rofi'
+wait_log "$log/wm.log" "$leave" "$((leaves + 1))"
 xdotool key Escape
 xdotool key super+shift+F9
 wait_log "$log/wm.log" 'Keyboard layout: English'

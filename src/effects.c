@@ -6,6 +6,7 @@
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/util/log.h>
 #ifdef OPOSSUMWM_SCENEFX
@@ -700,6 +701,15 @@ static void snapshot_buffer(struct wlr_scene_buffer *source, int x, int y, void 
 	}
 	struct wlr_buffer *buffer = source->buffer;
 	struct wlr_scene_surface *surface = wlr_scene_surface_try_from_buffer(source);
+	if (surface != NULL) {
+		const struct wlr_linux_drm_syncobj_surface_v1_state *sync =
+			wlr_linux_drm_syncobj_v1_get_surface_state(surface->surface);
+		if (sync != NULL && sync->acquire_timeline != NULL) {
+			/* A retained scene copy could outlive the client's buffer release point. */
+			snapshot->failed = true;
+			return;
+		}
+	}
 	if (buffer == NULL && surface != NULL && surface->surface->buffer != NULL) {
 		buffer = &surface->surface->buffer->base;
 	}

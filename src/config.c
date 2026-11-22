@@ -601,7 +601,8 @@ static void default_bindings(struct config *config) {
 }
 
 static bool read_rule(toml_datum_t table, struct window_rule *rule) {
-	if (!check_table(table, "rules", "app_id title output floating titlebar border workspace width height x y opacity")) {
+	if (!check_table(table, "rules",
+			"app_id title output floating titlebar border allow_fullscreen workspace width height x y opacity")) {
 		return false;
 	}
 	toml_datum_t app_id = toml_get(table, "app_id"), title = toml_get(table, "title");
@@ -621,6 +622,7 @@ static bool read_rule(toml_datum_t table, struct window_rule *rule) {
 	if (!read_bool(table, "floating", &place->floating) ||
 			!read_bool(table, "titlebar", &place->titlebar) ||
 			!read_bool(table, "border", &place->border) ||
+			!read_bool(table, "allow_fullscreen", &place->allow_fullscreen) ||
 			!read_int(table, "workspace", &workspace, 1, WORKSPACE_COUNT) ||
 			!read_int(table, "width", &place->width, 1, 16384) ||
 			!read_int(table, "height", &place->height, 1, 16384) ||
@@ -633,7 +635,7 @@ static bool read_rule(toml_datum_t table, struct window_rule *rule) {
 	static const struct { const char *name; enum rule_field bit; } fields[] = {
 		{"floating", RULE_FLOATING}, {"workspace", RULE_WORKSPACE}, {"width", RULE_WIDTH},
 		{"height", RULE_HEIGHT}, {"x", RULE_X}, {"y", RULE_Y}, {"opacity", RULE_OPACITY},
-		{"titlebar", RULE_TITLEBAR}, {"border", RULE_BORDER},
+		{"titlebar", RULE_TITLEBAR}, {"border", RULE_BORDER}, {"allow_fullscreen", RULE_ALLOW_FULLSCREEN},
 	};
 	for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i) {
 		if (toml_get(table, fields[i].name).type != TOML_UNKNOWN) {
@@ -657,7 +659,7 @@ static bool read_rules(toml_datum_t array, struct config *config) {
 }
 
 struct placement config_placement(const struct config *config, const char *app_id, const char *title) {
-	struct placement place = {.opacity = 1, .border = true};
+	struct placement place = {.opacity = 1, .border = true, .allow_fullscreen = true};
 	for (size_t i = 0; i < config->rule_count; ++i) {
 		const struct window_rule *rule = &config->rules[i];
 		if ((rule->app_id != NULL && (app_id == NULL || fnmatch(rule->app_id, app_id, 0) != 0)) ||
@@ -676,6 +678,7 @@ struct placement config_placement(const struct config *config, const char *app_i
 		if (match->fields & RULE_OPACITY) { place.opacity = match->opacity; }
 		if (match->fields & RULE_TITLEBAR) { place.titlebar = match->titlebar; }
 		if (match->fields & RULE_BORDER) { place.border = match->border; }
+		if (match->fields & RULE_ALLOW_FULLSCREEN) { place.allow_fullscreen = match->allow_fullscreen; }
 	}
 	return place;
 }

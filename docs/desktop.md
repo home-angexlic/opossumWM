@@ -90,7 +90,7 @@ cd packaging/portal-wlr
 makepkg -si
 ```
 
-Open a fresh opossumWM session from your login manager or with `opossumwm-session`. The package routes ScreenCast and Screenshot to the wlr backend and uses Rofi for monitor and window selection. In your app, open the screen-sharing dialog and choose a source. Apps control which source types they request.
+Open a fresh opossumWM session from your login manager or with `opossumwm-session`. Direct startup updates the Wayland environment and restarts already running screen-sharing portals. The package routes ScreenCast and Screenshot to the wlr backend and uses Rofi for monitor and window selection. In your app, open the screen-sharing dialog and choose a source. Apps control which source types they request.
 
 In OBS Studio, add **Screen Capture (PipeWire)** for a monitor or **Window Capture (PipeWire)** for a single window. The **Video Capture Device** source lists cameras and capture cards. In Vesktop, join a call and use **Share Your Screen** to open the desktop chooser.
 
@@ -102,7 +102,7 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
 systemctl --user restart xdg-desktop-portal-wlr.service xdg-desktop-portal.service
 ```
 
-Run `opossumwm --doctor` to check the PipeWire socket and installed portal version.
+Run `opossumwm --doctor` to check the PipeWire socket, installed portal version, and the ScreenCast sources available to apps. If it reports no sources, inspect the services with `journalctl --user -b -u xdg-desktop-portal -u xdg-desktop-portal-wlr --no-pager -n 60`. In OBS, reopen the application after fixing the portal so it picks up the updated list of source types.
 
 If you already have a custom wlr portal chooser set to `none` or to a monitor-only Slurp command, use a menu chooser. Add these values under `[screencast]` in `${XDG_CONFIG_HOME:-~/.config}/xdg-desktop-portal-wlr/opossumwm`. If the wlr portal is already running, restart it from within opossumWM with `systemctl --user restart xdg-desktop-portal-wlr.service xdg-desktop-portal.service`.
 

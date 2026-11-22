@@ -77,6 +77,7 @@ struct server {
 	struct wl_event_source *layout_idle;
 	struct wl_listener layout_change;
 	bool nested;
+	bool explicit_sync;
 	bool stopping;
 	bool backend_lost;
 

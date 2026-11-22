@@ -197,7 +197,7 @@ after_key "$log/beta.log" "$configure\(1084, 724," super+space
 after_key "$log/beta.log" "$configure\(538, 724," super+space
 after_key "$log/beta.log" "$configure\(1100, 740," super+f
 after_key "$log/beta.log" "$configure\(538, 724," super+f
-after_key "$log/beta.log" "$configure\(1100, 740," super+m
+after_key "$log/beta.log" "$configure\(1084, 724," super+m
 after_key "$log/beta.log" "$configure\(538, 724," super+m
 
 float_geometry=$(sed -nE 's/.*xdg_surface#[0-9]+.set_window_geometry\(-?[0-9]+, -?[0-9]+, ([0-9]+), ([0-9]+)\).*/\1 \2/p' "$log/beta.log" | sed -n '1p')
@@ -645,6 +645,24 @@ xdotool key super+shift+Escape
 wait "$wm_pid"
 wm_pid=
 echo "PASS: TOML includes, validation, initial window rules, bindings, and live removal and restoration of effects"
+
+cat >"$log/fullscreen-rule.toml" <<'TOML'
+[[rules]]
+app_id = "proof.fullscreen"
+allow_fullscreen = false
+TOML
+WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested --config "$log/fullscreen-rule.toml" \
+	--startup 'exec env WAYLAND_DEBUG=client foot -c /dev/null --fullscreen -a proof.fullscreen 2>"$OPOSSUM_QA/fullscreen-app.log"' \
+	>"$log/fullscreen-rule.stdout" 2>"$log/fullscreen-rule.log" &
+wm_pid=$!
+wait_log "$log/fullscreen-app.log" ' -> xdg_toplevel#[0-9]+.set_fullscreen\('
+wait_log "$log/fullscreen-app.log" "$configure\(1084, 724,"
+after_key "$log/fullscreen-app.log" "$configure\(1100, 740," super+f
+after_key "$log/fullscreen-app.log" "$configure\(1084, 724," super+f
+xdotool key super+shift+Escape
+wait "$wm_pid"
+wm_pid=
+echo "PASS: a window rule blocks the app's fullscreen request and Super+F still toggles fullscreen"
 
 WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested >"$log/disconnect.stdout" 2>"$log/disconnect.log" &
 wm_pid=$!

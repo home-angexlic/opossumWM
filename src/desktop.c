@@ -116,7 +116,7 @@ static bool runtime_has(const char *name) {
 			(info.st_mode & 0777) == 0700 && access(path, W_OK | X_OK) == 0 : S_ISSOCK(info.st_mode));
 }
 
-/* These checks run fixed local commands without starting a desktop service. */
+/* Read the output from a fixed local diagnostic command. */
 static bool command_line(const char *command, char *line, size_t size) {
 	FILE *stream = popen(command, "r");
 	if (stream == NULL) {
@@ -124,6 +124,26 @@ static bool command_line(const char *command, char *line, size_t size) {
 	}
 	bool read = fgets(line, (int)size, stream) != NULL;
 	return pclose(stream) == 0 && read;
+}
+
+static void doctor_screencast(void) {
+	const char *desktop = getenv("XDG_CURRENT_DESKTOP"), *display = getenv("WAYLAND_DISPLAY");
+	if (desktop == NULL || strcmp(desktop, "opossumwm") != 0 ||
+			display == NULL || *display == '\0' || !command_available("busctl")) {
+		return;
+	}
+	char property[48];
+	unsigned int types;
+	if (!command_line("busctl --user --timeout=4s get-property "
+			"org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop "
+			"org.freedesktop.portal.ScreenCast AvailableSourceTypes 2>/dev/null",
+			property, sizeof(property)) || sscanf(property, "u %u", &types) != 1 || (types & 3) == 0) {
+		puts("[fix] Apps cannot see a ScreenCast portal with available sources.");
+		puts("[hint] Check portal routing and journalctl --user -b -u xdg-desktop-portal -u xdg-desktop-portal-wlr.");
+		return;
+	}
+	printf("[ok] ScreenCast advertises %s.\n", (types & 3) == 3 ? "monitors and windows" :
+		(types & 1) != 0 ? "monitors" : "windows");
 }
 
 static void doctor_portal(void) {
@@ -157,6 +177,7 @@ static void doctor_portal(void) {
 	} else {
 		puts("[info] Found the wlr portal. Window sharing requires version 0.9.0 or later.");
 	}
+	doctor_screencast();
 }
 
 bool desktop_doctor(const char *config_path, const struct config *config) {

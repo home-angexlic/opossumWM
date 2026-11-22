@@ -24,12 +24,16 @@ static struct wlr_box split_box(struct wlr_box *rest, bool horizontal, int perce
 	return first;
 }
 
-void layout_begin(struct layout *layout, struct wlr_box area, enum layout_kind kind,
-		size_t count, size_t master_count, int split, int inner_gap, int outer_gap) {
+struct wlr_box layout_inset(struct wlr_box area, int outer_gap) {
 	int x = area.width > 2 * outer_gap ? outer_gap : 0;
 	int y = area.height > 2 * outer_gap ? outer_gap : 0;
+	return (struct wlr_box){area.x + x, area.y + y, area.width - 2 * x, area.height - 2 * y};
+}
+
+void layout_begin(struct layout *layout, struct wlr_box area, enum layout_kind kind,
+		size_t count, size_t master_count, int split, int inner_gap, int outer_gap) {
 	*layout = (struct layout){
-		.remaining = {area.x + x, area.y + y, area.width - 2 * x, area.height - 2 * y},
+		.remaining = layout_inset(area, outer_gap),
 		.kind = kind,
 		.count = count,
 		.master_count = master_count < count ? master_count : count,

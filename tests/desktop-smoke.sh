@@ -173,6 +173,8 @@ if [[ ${OPOSSUM_TEST_PORTAL:-0} == 1 ]]; then
 		done
 		wait "$portal_pid"
 	done
+	"$wm" --doctor >"$log/doctor.log"
+	wait_log "$log/doctor.log" 'ScreenCast advertises monitors and windows'
 	start_shared_window
 	wait_log "$log/wm.log" 'Mapped proof.capture'
 	foot -c /dev/null -a proof.overlay -T 'Unrelated window' -o colors-dark.background=a42149 sleep infinity &

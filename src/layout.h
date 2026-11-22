@@ -22,6 +22,7 @@ struct layout {
 	int split, inner_gap;
 };
 
+struct wlr_box layout_inset(struct wlr_box area, int outer_gap);
 void layout_begin(struct layout *layout, struct wlr_box area, enum layout_kind kind,
 	size_t count, size_t master_count, int split, int inner_gap, int outer_gap);
 struct wlr_box layout_next(struct layout *layout);

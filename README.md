@@ -164,7 +164,7 @@ Compatible Wayland apps suppress their title bars by default. Window outlines de
 - Each monitor has its own workspaces 1–9, with a separate layout and remembered focus for each workspace. A monitor selected with Super+Comma or Super+Period receives workspace shortcuts and newly opened windows until you move or click the mouse. Waybar buttons switch workspaces on the monitor that shows them. Application rules can choose a monitor by its output name.
 - When a monitor is disconnected, its active workspace's windows move to the active workspace of an available monitor. Windows from its other workspaces keep their workspace numbers.
 - To try multiple outputs in a nested session, use `opossumwm --nested --outputs 2 --startup foot`. The parent compositor places the resulting host windows.
-- Fullscreen hides other windows on that output. Maximizing fills the output while keeping other windows available.
+- Fullscreen hides other windows on that output. Maximized windows keep the outer gaps and respect the space reserved by the panel. An app rule can decline fullscreen requests while keeping Super+F available.
 - Send a visible scratchpad window to another workspace to return it to regular window management and free the scratchpad slot.
 
 The smoke test uses the Pixman renderer in nested Arch Linux. Physical DRM output, GPU rendering, and physical hotplug still need hardware testing. The roadmap tracks remaining animations, gradient borders, desktop features, and hardware checks.

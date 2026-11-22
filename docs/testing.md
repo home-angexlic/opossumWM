@@ -59,6 +59,8 @@ dbus-run-session -- ./build/opossumwm --tty --startup foot
 
 This mode needs access to the active session and DRM devices. On Arch, a normal logind session supplies seat access. Exit with Super+Shift+Escape. If input or rendering fails, switch back to another VT and terminate opossumWM from there. Direct DRM and GPU rendering require verification on a physical system.
 
+The standard GLES2 build offers explicit DRM synchronization when the renderer and display backend both support it. Look for `Enabled explicit DRM synchronization` in the compositor log. Test typing and screen sharing in a GPU-accelerated app on the affected system. Open and move windows across workspaces during the test. Windows using explicit synchronization skip the retained snapshot for close and outgoing workspace animations.
+
 ## Desktop integration smoke test
 
 The desktop test uses an isolated D-Bus session and a Weston parent under Xvfb. It exercises real Waybar workspace buttons, Rofi keyboard focus, Mako notifications, swaybg, Grim and Slurp, and Swayidle and Swaylock. It verifies that a crashed locker leaves the desktop blank and blocks shortcuts. Install the tools from [desktop setup](desktop.md) and the nested test dependencies above.

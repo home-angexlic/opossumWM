@@ -36,12 +36,13 @@ enum rule_field {
 	RULE_OPACITY = 1 << 6,
 	RULE_TITLEBAR = 1 << 7,
 	RULE_BORDER = 1 << 8,
+	RULE_ALLOW_FULLSCREEN = 1 << 9,
 };
 
 struct placement {
 	unsigned int fields, workspace;
 	char *output;
-	bool floating, titlebar, border;
+	bool floating, titlebar, border, allow_fullscreen;
 	int width, height, x, y;
 	float opacity;
 };

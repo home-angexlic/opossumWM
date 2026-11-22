@@ -12,7 +12,11 @@
 #include <unistd.h>
 #include <wlr/backend.h>
 #include <wlr/backend/wayland.h>
+#include <wlr/config.h>
 #include <wlr/render/allocator.h>
+#if defined(WLR_HAS_GLES2_RENDERER) && !defined(OPOSSUMWM_SCENEFX)
+#include <wlr/render/gles2.h>
+#endif
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_data_device.h>
@@ -20,6 +24,7 @@
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_idle_notify_v1.h>
+#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_screencopy_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_viewporter.h>
@@ -163,6 +168,15 @@ static bool setup(struct server *server, struct wl_event_loop *loop) {
 	if (!output_init(server) || !input_init(server) || !view_init(server)) {
 		return false;
 	}
+#if defined(WLR_HAS_GLES2_RENDERER) && !defined(OPOSSUMWM_SCENEFX)
+	int drm_fd = wlr_renderer_get_drm_fd(server->renderer);
+	if (wlr_renderer_is_gles2(server->renderer) && drm_fd >= 0 &&
+			server->renderer->features.timeline && server->backend->features.timeline) {
+		server->explicit_sync = wlr_linux_drm_syncobj_manager_v1_create(server->display, 1, drm_fd) != NULL;
+		wlr_log(server->explicit_sync ? WLR_INFO : WLR_ERROR, "%s explicit DRM synchronization",
+			server->explicit_sync ? "Enabled" : "Could not enable");
+	}
+#endif
 	server->idle_notifier = wlr_idle_notifier_v1_create(server->display);
 	if (server->idle_notifier == NULL || !layer_init(server) || !workspaces_init(server) ||
 			!lock_init(server) || !capture_init(server) ||

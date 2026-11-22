@@ -48,7 +48,7 @@ struct view {
 	int reveal_x, reveal_y;
 	struct wlr_output *output;
 	unsigned int workspace;
-	bool mapped, floating, scratch_hidden, border;
+	bool mapped, floating, scratch_hidden, border, allow_fullscreen;
 	enum view_mode mode;
 	struct wlr_box box, float_box;
 	struct wl_listener request_move;
@@ -193,7 +193,7 @@ static void style_view(struct view *view) {
 	struct wlr_box geometry = content_geometry(view);
 	effects_window_update(view->server, &view->style, view->content, geometry,
 		view->visual.scale, view->visual.opacity, view->focus_mix, view->opacity,
-		view->mode == VIEW_NORMAL, view->floating, view->border);
+		view->mode != VIEW_FULLSCREEN, view->mode == VIEW_NORMAL && view->floating, view->border);
 }
 
 static void apply_visual(struct view *view, struct appearance visual) {
@@ -341,15 +341,16 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 			style_view(view);
 		} else {
 			/* Scene-surface commits can restore their own opacity between frames. */
-			bool framed = view->mode == VIEW_NORMAL;
+			bool framed = view->mode != VIEW_FULLSCREEN;
+			bool floating = view->mode == VIEW_NORMAL && view->floating;
 			bool active_style = view->opacity < 1 || (framed &&
 				(effects->active_opacity < 1 || (view->focus_mix < 1 && effects->inactive_opacity < 1)));
 #ifdef OPOSSUMWM_SCENEFX
-			active_style |= framed && (effects->decorations || (effects->blur && view->floating));
+			active_style |= framed && (effects->decorations || (effects->blur && floating));
 #endif
 			if (active_style) {
 				effects_window_buffers(effects, view->content, content_geometry(view),
-					view->visual.opacity, view->focus_mix, view->opacity, framed, view->floating);
+					view->visual.opacity, view->focus_mix, view->opacity, framed, floating);
 			}
 		}
 		more |= view->motion.duration != 0 || view->focus_motion.duration != 0;
@@ -609,6 +610,7 @@ static void reflow_output(struct output *output, enum animation_event event, int
 	}
 	struct workspace *ws = &output->workspaces[output->workspace];
 	struct layout layout;
+	struct wlr_box maximized = layout_inset(area, server->config.gaps_outer);
 	layout_begin(&layout, area, ws->layout, tiled, (size_t)ws->master_count, ws->split,
 		server->config.gaps_inner, server->config.gaps_outer);
 	wl_list_for_each(view, &server->views, link) {
@@ -632,7 +634,7 @@ static void reflow_output(struct output *output, enum animation_event event, int
 			wlr_output_layout_get_box(server->output_layout, output->device, &full);
 			present(view, full, event);
 		} else if (view->mode == VIEW_MAXIMIZED) {
-			present(view, area, event);
+			present(view, maximized, event);
 		} else if (view->floating) {
 			if (server->drag_view != view) {
 				keep_on_output(&view->float_box, area);
@@ -698,6 +700,7 @@ void view_update_config(struct server *server, const struct config *previous) {
 		struct placement place = config_placement(&server->config, view_app_id(view), view_title(view));
 		view->opacity = place.opacity;
 		view->border = place.border;
+		view->allow_fullscreen = place.allow_fullscreen;
 		update_decoration(view);
 		view->motion.duration = 0;
 		view->focus_motion.duration = 0;
@@ -1200,6 +1203,11 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 		struct wlr_box geometry, bool floating, enum view_mode mode) {
 	struct server *server = view->server;
 	struct placement place = config_placement(&server->config, view_app_id(view), view_title(view));
+	if (mode == VIEW_FULLSCREEN && !place.allow_fullscreen) {
+		mode = VIEW_NORMAL;
+		output = NULL;
+	}
+	view->allow_fullscreen = place.allow_fullscreen;
 	view->mapped = true;
 	view->revealing = true;
 	view->reveal_event = ANIM_OPEN;
@@ -1347,6 +1355,7 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 	if (output != NULL) {
 		struct wlr_box bounds;
 		output_usable_box(view->server, output, &bounds);
+		bounds = layout_inset(bounds, view->server->config.gaps_outer);
 		wlr_xdg_toplevel_set_bounds(toplevel, bounds.width, bounds.height);
 	}
 	wlr_xdg_toplevel_set_wm_capabilities(toplevel,
@@ -1369,13 +1378,15 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
 static void handle_request_fullscreen(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, request_fullscreen);
-	if (view->mapped) {
+	bool requested = view->toplevel->requested.fullscreen;
+	if (view->mapped && requested && view->allow_fullscreen) {
 		struct output *output = output_find(view->server, view->toplevel->requested.fullscreen_output);
 		if (output != NULL && output->device != view->output) {
 			relocate_view(view, output, visible(view) ? output->workspace : view->workspace);
 		}
-		set_mode(view, view->toplevel->requested.fullscreen ? VIEW_FULLSCREEN :
-			view->mode == VIEW_FULLSCREEN ? VIEW_NORMAL : view->mode);
+		set_mode(view, VIEW_FULLSCREEN);
+	} else if (view->mapped && !requested && view->mode == VIEW_FULLSCREEN) {
+		set_mode(view, VIEW_NORMAL);
 	}
 	if (view->toplevel->base->initialized) {
 		wlr_xdg_surface_schedule_configure(view->toplevel->base);
@@ -1601,7 +1612,12 @@ static void x11_request_fullscreen(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, request_fullscreen);
 	if (view->mapped) {
-		set_mode(view, view->x11->fullscreen ? VIEW_FULLSCREEN : VIEW_NORMAL);
+		if (view->x11->fullscreen && view->allow_fullscreen) {
+			set_mode(view, VIEW_FULLSCREEN);
+		} else {
+			set_mode(view, view->x11->fullscreen ? view->mode :
+				view->mode == VIEW_FULLSCREEN ? VIEW_NORMAL : view->mode);
+		}
 	}
 }
 

@@ -13,7 +13,15 @@ if [ "${1:-}" = --direct ]; then
         export DBUS_SESSION_BUS_ADDRESS
     fi
     if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-update-activation-environment >/dev/null; then
-        dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE "DISPLAY=${DISPLAY:-}"
+        if dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE "DISPLAY=${DISPLAY:-}" &&
+           command -v systemctl >/dev/null; then
+            # A portal already running from another login keeps its old desktop and display.
+            for portal in xdg-desktop-portal-wlr.service xdg-desktop-portal.service; do
+                if systemctl --user --quiet is-active "$portal"; then
+                    systemctl --user try-restart "$portal"
+                fi
+            done
+        fi
     fi
     if [ -x "$config_dir/opossumwm/autostart" ]; then
         exec "$config_dir/opossumwm/autostart"

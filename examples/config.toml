@@ -72,6 +72,7 @@
 
 # [[rules]]
 # app_id = "my.app"
+# allow_fullscreen = false        # Ignore this app's fullscreen requests
 # border = false
 # titlebar = true
 # output = "DP-2"                  # Exact output name from wayland-info

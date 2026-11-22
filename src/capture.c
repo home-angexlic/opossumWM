@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 #include <drm_fourcc.h>
 #include <stdlib.h>
+#include <xf86drm.h>
 #include <wlr/interfaces/wlr_ext_image_capture_source_v1.h>
+#include <wlr/render/drm_syncobj.h>
 #include <wlr/render/interface.h>
 #include <wlr/render/pass.h>
 #include <wlr/render/swapchain.h>
@@ -9,6 +11,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_ext_foreign_toplevel_list_v1.h>
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
+#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
 #include <wlr/util/transform.h>
@@ -25,6 +28,10 @@ struct capture_window {
 	struct wlr_swapchain *swapchain;
 	struct wlr_buffer *cached_buffer;
 	uint32_t cached_seq;
+	struct wlr_drm_syncobj_timeline *render_timeline;
+	uint64_t render_point;
+	struct wlr_drm_syncobj_timeline_waiter render_waiter;
+	struct wlr_buffer *pending_buffer;
 	size_t rendered_frames, reused_frames;
 	struct wl_event_source *frame_timer;
 	unsigned int sessions;
@@ -93,15 +100,34 @@ static void render_surface(struct wlr_surface *surface, int x, int y, void *data
 	}
 	struct wlr_fbox source;
 	wlr_surface_get_buffer_source_box(surface, &source);
+	const struct wlr_linux_drm_syncobj_surface_v1_state *sync =
+		wlr_linux_drm_syncobj_v1_get_surface_state(surface);
 	wlr_render_pass_add_texture(render->pass, &(struct wlr_render_texture_options){
 		.texture = texture,
 		.src_box = source,
 		.dst_box = {x - render->box.x, y - render->box.y, surface->current.width, surface->current.height},
 		.transform = wlr_output_transform_invert(surface->current.transform),
+		.wait_timeline = sync == NULL ? NULL : sync->acquire_timeline,
+		.wait_point = sync == NULL ? 0 : sync->acquire_point,
 	});
 }
 
-static struct wlr_buffer *render_window(struct capture_window *window, struct wlr_box box) {
+static void release_rendered_surface(struct wlr_surface *surface, int x, int y, void *data) {
+	(void)x;
+	(void)y;
+	struct capture_window *window = data;
+	struct wlr_linux_drm_syncobj_surface_v1_state *sync =
+		wlr_linux_drm_syncobj_v1_get_surface_state(surface);
+	if (sync != NULL && wlr_surface_get_texture(surface) != NULL) {
+		if (!wlr_linux_drm_syncobj_v1_state_add_release_point(sync, window->render_timeline,
+				window->render_point, wl_display_get_event_loop(window->server->display))) {
+			wlr_log(WLR_ERROR, "Could not track the release fence for a captured surface");
+		}
+	}
+}
+
+static struct wlr_buffer *render_window(struct capture_window *window, struct wlr_box box,
+		bool *wait_for_gpu) {
 	if (!update_swapchain(window, box)) {
 		return NULL;
 	}
@@ -116,11 +142,24 @@ static struct wlr_buffer *render_window(struct capture_window *window, struct wl
 	wlr_buffer_unlock(window->cached_buffer);
 	window->cached_buffer = NULL;
 
+	struct wlr_renderer *renderer = window->server->renderer;
+	if (window->server->explicit_sync && window->render_timeline == NULL) {
+		window->render_timeline = wlr_drm_syncobj_timeline_create(wlr_renderer_get_drm_fd(renderer));
+		if (window->render_timeline == NULL) {
+			wlr_log(WLR_ERROR, "Could not create a window capture synchronization timeline");
+			return NULL;
+		}
+	}
 	struct wlr_buffer *buffer = wlr_swapchain_acquire(window->swapchain);
 	if (buffer == NULL) {
 		return NULL;
 	}
-	struct wlr_render_pass *pass = wlr_renderer_begin_buffer_pass(window->server->renderer, buffer, NULL);
+	struct wlr_buffer_pass_options options = {0};
+	if (window->render_timeline != NULL) {
+		options.signal_timeline = window->render_timeline;
+		options.signal_point = ++window->render_point;
+	}
+	struct wlr_render_pass *pass = wlr_renderer_begin_buffer_pass(renderer, buffer, &options);
 	if (pass != NULL) {
 		wlr_render_pass_add_rect(pass, &(struct wlr_render_rect_options){
 			.box = {0, 0, box.width, box.height},
@@ -131,6 +170,10 @@ static struct wlr_buffer *render_window(struct capture_window *window, struct wl
 		struct window_render render = {.box = box, .pass = pass};
 		wlr_surface_for_each_surface(window->surface, render_surface, &render);
 		if (wlr_render_pass_submit(pass)) {
+			if (window->render_timeline != NULL) {
+				wlr_surface_for_each_surface(window->surface, release_rendered_surface, window);
+				*wait_for_gpu = true;
+			}
 			window->rendered_frames++;
 			if (cacheable) {
 				window->cached_buffer = wlr_buffer_lock(buffer);
@@ -151,17 +194,11 @@ static void send_hidden_frame_done(struct wlr_surface *surface, int x, int y, vo
 	}
 }
 
-static int render_frame(void *data) {
-	struct capture_window *window = data;
-	window->frame_pending = false;
-	if (window->sessions == 0) {
-		return 0;
-	}
-
+static void publish_frame(struct capture_window *window, struct wlr_buffer *buffer) {
 	struct wlr_box box = window_geometry(window);
 	pixman_region32_t damage;
 	pixman_region32_init_rect(&damage, 0, 0, box.width > 0 ? box.width : 1, box.height > 0 ? box.height : 1);
-	struct capture_frame frame = {.event.damage = &damage, .buffer = render_window(window, box)};
+	struct capture_frame frame = {.event.damage = &damage, .buffer = buffer};
 	clock_gettime(CLOCK_MONOTONIC, &frame.when);
 	wl_signal_emit_mutable(&window->source.events.frame, &frame.event);
 	if (frame.buffer != NULL) {
@@ -169,6 +206,42 @@ static int render_frame(void *data) {
 		wlr_surface_for_each_surface(window->surface, send_hidden_frame_done, &frame.when);
 	}
 	pixman_region32_fini(&damage);
+}
+
+static void render_ready(struct wlr_drm_syncobj_timeline_waiter *waiter) {
+	struct capture_window *window = wl_container_of(waiter, window, render_waiter);
+	wlr_drm_syncobj_timeline_waiter_finish(waiter);
+	struct wlr_buffer *buffer = window->pending_buffer;
+	window->pending_buffer = NULL;
+	window->frame_pending = false;
+	publish_frame(window, buffer);
+}
+
+static int render_frame(void *data) {
+	struct capture_window *window = data;
+	window->frame_pending = false;
+	if (window->sessions == 0) {
+		return 0;
+	}
+	bool wait_for_gpu = false;
+	struct wlr_buffer *buffer = render_window(window, window_geometry(window), &wait_for_gpu);
+	if (wait_for_gpu) {
+		/* Publish after the GPU has finished writing the shared frame. */
+		struct wl_event_loop *loop = wl_display_get_event_loop(window->server->display);
+		if (wlr_drm_syncobj_timeline_waiter_init(&window->render_waiter,
+				window->render_timeline, window->render_point,
+				DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT, loop, render_ready)) {
+			window->pending_buffer = buffer;
+			window->frame_pending = true;
+			return 0;
+		}
+		wlr_log(WLR_ERROR, "Could not wait for the window capture fence");
+		wlr_buffer_unlock(window->cached_buffer);
+		window->cached_buffer = NULL;
+		wlr_buffer_unlock(buffer);
+		buffer = NULL;
+	}
+	publish_frame(window, buffer);
 	return 0;
 }
 
@@ -183,6 +256,11 @@ static void capture_stop(struct wlr_ext_image_capture_source_v1 *source) {
 	if (--window->sessions == 0) {
 		wl_event_source_timer_update(window->frame_timer, 0);
 		window->frame_pending = false;
+		if (window->pending_buffer != NULL) {
+			wlr_drm_syncobj_timeline_waiter_finish(&window->render_waiter);
+			wlr_buffer_unlock(window->pending_buffer);
+			window->pending_buffer = NULL;
+		}
 		wlr_log(WLR_DEBUG, "Window capture rendered %zu frames and reused %zu",
 			window->rendered_frames, window->reused_frames);
 		window->rendered_frames = window->reused_frames = 0;
@@ -302,6 +380,7 @@ void capture_window_close(struct capture_window *window) {
 	if (window != NULL) {
 		stop_window(window);
 		wlr_ext_foreign_toplevel_handle_v1_destroy(window->handle);
+		wlr_drm_syncobj_timeline_unref(window->render_timeline);
 		wl_list_remove(&window->link);
 		free(window);
 	}

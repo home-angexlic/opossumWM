@@ -160,6 +160,7 @@ Keyboard and supported libinput touchpad settings apply on reload. Leave touchpa
 app_id = "kitty"
 output = "DP-2"
 border = false
+allow_fullscreen = false
 floating = true
 workspace = 2
 width = 720
@@ -170,6 +171,8 @@ opacity = 0.94
 ```
 
 Match an XDG app ID or an XWayland window class with `app_id`. Match a title with `title`. Matches are case-sensitive and accept shell patterns such as `proof.*`. If you set both, both must match. Later matching rules override individual fields. Set `output` to an exact monitor name from `wayland-info`. A window opens on that monitor's active workspace unless you also set `workspace` to a specific number. If the output is unavailable, the window uses its usual monitor. Width, height, `x`, and `y` apply to floating windows. Size or position fields imply floating unless a matching rule gives an explicit `floating` setting. Positions are relative to the output's origin and are clamped to the visible area. Placement applies as windows map. Reloading reapplies opacity, `border`, and `titlebar` to existing windows. Set `border = false` to keep an app borderless when borders are enabled. Set `titlebar = true` to request an app-drawn title bar for a compatible Wayland app.
+
+`allow_fullscreen = false` declines fullscreen requests from a matching app, including when it opens. Super+F still lets you switch that window into fullscreen. Maximized windows use the work area inside `gaps_outer`.
 
 ## Outputs
 
