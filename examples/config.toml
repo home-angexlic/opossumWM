@@ -6,12 +6,13 @@
 # layout = "dwindle"
 # gaps_inner = 8
 # gaps_outer = 8
+# gaps_single = 4                # Optional outer gap when there is one tile
 # focus = "pointer"              # Set "click" to focus with mouse clicks
 # client_titlebars = false       # Compatible Wayland apps hide title bars by default
 # master_count = 1               # Starting number of master tiles
 
 [theme]
-# preset = "dark"                # Try "vibrant" for gradient borders and pop animations
+# preset = "dark"                # Try "graphite" for warm borders and quick fades
 # background = "#0E131B"
 # accent = "#80ADF7"
 

@@ -476,6 +476,8 @@ elif mode == "solid":
     matches = sample == target
 elif mode == "background":
     matches = sample == background
+elif mode == "warm-border":
+    matches = sample[0] > 230 and 145 < sample[1] < 210 and 100 < sample[2] < 150
 elif mode == "moving-border":
     matches = any(is_border(rgb(px, y)) for px in range(30, 250))
 elif mode == "floating-shadow":
@@ -711,6 +713,35 @@ xdotool key super+shift+Escape
 wait "$wm_pid"
 wm_pid=
 echo "PASS: a window rule blocks the app's fullscreen request and Super+F still toggles fullscreen"
+
+cat >"$log/graphite.toml" <<'TOML'
+[theme]
+preset = "graphite"
+[general]
+gaps_single = 4
+gaps_outer = 16
+gaps_inner = 12
+TOML
+OPOSSUMWM_TERMINAL="$runtime/second" WLR_RENDERER=pixman "$wm" --nested --verbose \
+	--config "$log/graphite.toml" --startup "$runtime/first" >"$log/graphite.stdout" 2>"$log/graphite.log" &
+wm_pid=$!
+wait_log "$log/graphite.log" 'mode tiled, 1092x732 at 4,4'
+wait_for_frame warm-border 250 2
+wait_for_frame solid 500 345
+xdotool key super+Return
+wait_log "$log/graphite.log" 'mode tiled, 528x708 at 556,16'
+wait_for_frame background 500 8
+wait_for_frame '#254b3d' 810 345
+xdotool key super+q
+wait_for_frame solid 500 8
+sed -i 's/gaps_single = 4/gaps_single = 24/' "$log/graphite.toml"
+kill -HUP "$wm_pid"
+wait_log "$log/graphite.log" 'Reloaded configuration'
+wait_for_frame background 500 8
+xdotool key super+shift+Escape
+wait "$wm_pid"
+wm_pid=
+echo "PASS: Graphite outlines render, tiled gaps adapt, and the single-window gap reloads"
 
 WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested >"$log/disconnect.stdout" 2>"$log/disconnect.log" &
 wm_pid=$!

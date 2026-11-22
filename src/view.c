@@ -792,8 +792,10 @@ static void reflow_output(struct output *output, enum animation_event event, int
 	struct workspace *ws = &output->workspaces[output->workspace];
 	struct layout layout;
 	struct wlr_box maximized = layout_inset(area, server->config.gaps_outer);
+	int tile_gap = tiled == 1 && server->config.gaps_single >= 0 ?
+		server->config.gaps_single : server->config.gaps_outer;
 	layout_begin(&layout, area, ws->layout, tiled, (size_t)ws->master_count, ws->split,
-		server->config.gaps_inner, server->config.gaps_outer);
+		server->config.gaps_inner, tile_gap);
 	wl_list_for_each(view, &server->views, link) {
 		if (!on_workspace(view, output)) {
 			continue;

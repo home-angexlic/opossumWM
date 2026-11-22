@@ -148,6 +148,8 @@ To run with the plain Phase 2 appearance, use all four switches below.
 opossumwm --nested --startup foot --no-animations --no-decorations --no-shadows --inactive-opacity 1
 ```
 
+For a dark neutral background, warm focused outlines, and quick fades, set `preset = "graphite"` in `[theme]`. Set `gaps_single` in `[general]` to give a lone tiled window a different outer gap. [Configuration guide](docs/configuration.md)
+
 ### GPU rounded corners and blur
 
 The Arch build also produces `opossumwm-fx`. It uses SceneFX 0.5 and needs a DRM render device with OpenGL ES support. If you built outside `makepkg`, install `scenefx` and configure Meson with `-Dscenefx=enabled`. The standard command can be built on its own with `-Dscenefx=disabled`.

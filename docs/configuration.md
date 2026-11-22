@@ -22,6 +22,7 @@ include = ["theme.toml", "keys.toml", "animations.toml", "rules.toml"]
 layout = "dwindle"
 gaps_inner = 6
 gaps_outer = 10
+gaps_single = 4
 focus = "pointer"
 master_count = 1
 client_titlebars = false
@@ -34,6 +35,8 @@ client_titlebars = false
 Gaps are in logical pixels, from 0 to 256. By default, moving the pointer onto a window gives it keyboard focus. Set `focus = "click"` to use click-to-focus. The keyboard focus shortcuts work in either mode. Set `client_titlebars = true` to request app-drawn title bars from Wayland clients that support xdg-decoration. The default hides title bars for those clients. Custom headers and clients without xdg-decoration control their own appearance. The configured layout is the initial layout for that workspace number on every monitor. A changed default applies to that number on every monitor on reload. Super+Space changes the layout of the selected monitor's active workspace. That choice survives reload while its configured default stays the same.
 
 `master_count` sets the starting count for every workspace, from 0 to 32. In master-stack, **Super+I** adds a master tile and **Super+O** removes one on the selected monitor's active workspace. With a count of zero, the stack fills the width. When all tiles fit in the master column, that column fills the width. The shortcut changes survive reload while the configured default stays the same.
+
+Use `gaps_single` to set the outer gap when a workspace has one tiled window. Omitting it uses `gaps_outer`. Managed floating and maximized windows use `gaps_outer`.
 
 ## Colors and effects
 
@@ -58,7 +61,7 @@ shadow_softness = 1.0
 shadow_color = [0.0, 0.0, 0.0, 0.5]
 ```
 
-Colors accept `#RRGGBB`, `#RRGGBBAA`, and `[red, green, blue, alpha]` with channels from 0 to 1. The accent supplies the active border color. Set `decoration.active_border` to override it. To switch presets, choose `dark`, `light`, `low-effects`, `visual-effects`, or `vibrant` and reload. `vibrant` enables cyan-to-violet focused outlines, pop opening, fade closing, and zoom for the scratchpad. Explicit settings override presets. `low-effects` disables decorations, shadows, and animations and uses full window opacity. `visual-effects` enables blur on SceneFX.
+Colors accept `#RRGGBB`, `#RRGGBBAA`, and `[red, green, blue, alpha]` with channels from 0 to 1. The accent supplies the active border color. Set `decoration.active_border` to override it. To switch presets, choose `dark`, `light`, `low-effects`, `visual-effects`, `vibrant`, or `graphite` and reload. `graphite` uses warm gradient outlines, fully opaque windows, and short fades and layout transitions. `vibrant` enables cyan-to-violet focused outlines, pop opening, fade closing, and zoom for the scratchpad. Explicit settings override presets. `low-effects` disables decorations, shadows, and animations and uses full window opacity. `visual-effects` enables blur on SceneFX.
 
 Use `theme.background_enabled` for the background, `decoration.enabled` for borders and rounding, and `decoration.shadows` for floating-window shadows. Set `border_size` from 0 to 20. The default is two pixels. Set it to zero to hide window outlines. Choose `none`, `horizontal`, or `vertical` for `gradient`. Gradients blend from the border color to its corresponding `_end` color left to right or top to bottom. Gradients use square outlines in both builds. SceneFX supports rounded solid outlines. Set `rounding` and `shadow_size` from 0 to 64. `shadow_softness` ranges from 0.25 to 2.0. Rounding requires `opossumwm-fx`.
 

@@ -184,6 +184,28 @@ static bool read_color(toml_datum_t table, const char *key, float color[4]) {
 		invalid(value, key, "expected #RRGGBB, #RRGGBBAA, or four numbers from 0 to 1");
 }
 
+static void theme_graphite(struct effect_options *effects) {
+	memcpy(effects->background, (float[4]){0.0706f, 0.0784f, 0.0941f, 1}, sizeof(effects->background));
+	memcpy(effects->active_border, (float[4]){0.96f, 0.64f, 0.45f, 1}, sizeof(effects->active_border));
+	memcpy(effects->active_border_end, (float[4]){0.98f, 0.78f, 0.53f, 1}, sizeof(effects->active_border_end));
+	memcpy(effects->inactive_border, (float[4]){0.27f, 0.29f, 0.34f, 1}, sizeof(effects->inactive_border));
+	memcpy(effects->inactive_border_end, effects->inactive_border, sizeof(effects->inactive_border_end));
+	effects->border_gradient = GRADIENT_HORIZONTAL;
+	effects->border_size = 2;
+	effects->active_opacity = effects->inactive_opacity = 1;
+	effects->shadow_size = 16;
+	effects->shadow_softness = 1.3;
+	effects->animations[ANIM_OPEN].style = STYLE_FADE;
+	effects->animations[ANIM_OPEN].duration_ms = 150;
+	effects->animations[ANIM_CLOSE].style = STYLE_FADE;
+	effects->animations[ANIM_CLOSE].duration_ms = 110;
+	effects->animations[ANIM_MOVE].duration_ms = 135;
+	effects->animations[ANIM_RESIZE].duration_ms = 150;
+	effects->animations[ANIM_WORKSPACE].duration_ms = 190;
+	effects->animations[ANIM_FLOAT].duration_ms = 145;
+	effects->animations[ANIM_FOCUS].duration_ms = 80;
+}
+
 static bool read_theme(toml_datum_t table, struct effect_options *effects) {
 	if (!check_table(table, "theme", "preset background background_enabled accent")) {
 		return false;
@@ -214,8 +236,10 @@ static bool read_theme(toml_datum_t table, struct effect_options *effects) {
 			effects->animations[ANIM_CLOSE].style = STYLE_FADE;
 			effects->animations[ANIM_SCRATCHPAD].style = STYLE_ZOOM;
 			effects->animations[ANIM_FOCUS].duration_ms = 140;
+		} else if (strcmp(preset.u.s, "graphite") == 0) {
+			theme_graphite(effects);
 		} else if (strcmp(preset.u.s, "dark") != 0) {
-			return invalid(preset, "preset", "expected dark, light, low-effects, visual-effects, or vibrant");
+			return invalid(preset, "preset", "expected dark, light, low-effects, visual-effects, vibrant, or graphite");
 		}
 	}
 	return read_color(table, "background", effects->background) &&
@@ -269,10 +293,11 @@ static bool read_blur(toml_datum_t table, struct effect_options *effects) {
 }
 
 static bool read_general(toml_datum_t table, struct config *config) {
-	if (!check_table(table, "general", "layout gaps_inner gaps_outer focus master_count client_titlebars") ||
+	if (!check_table(table, "general", "layout gaps_inner gaps_outer gaps_single focus master_count client_titlebars") ||
 			!read_bool(table, "client_titlebars", &config->client_titlebars) ||
 			!read_int(table, "gaps_inner", &config->gaps_inner, 0, 256) ||
 			!read_int(table, "gaps_outer", &config->gaps_outer, 0, 256) ||
+			!read_int(table, "gaps_single", &config->gaps_single, 0, 256) ||
 			!read_int(table, "master_count", &config->master_count, 0, MASTER_COUNT_MAX)) {
 		return false;
 	}
@@ -1050,7 +1075,7 @@ static bool read_config(toml_datum_t root, struct config *config) {
 
 bool config_load(struct config *config, const char *path, bool allow_missing) {
 	*config = (struct config){
-		.gaps_inner = 8, .gaps_outer = 8, .effects = effects_default_options(),
+		.gaps_inner = 8, .gaps_outer = 8, .gaps_single = -1, .effects = effects_default_options(),
 		.focus_follows_mouse = true, .master_count = 1,
 		.keyboard = {.repeat_rate = 25, .repeat_delay = 600},
 		.touchpad = {.tap_to_click = -1, .natural_scroll = -1},
