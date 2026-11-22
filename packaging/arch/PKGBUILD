@@ -1,17 +1,32 @@
 pkgname=opossumwm
-pkgver=0.1.0
-pkgrel=1
-pkgdesc='Native Wayland compositor with a stacked window layout'
+pkgver=0.6.0
+pkgrel=3
+pkgdesc='Tiling Wayland compositor with configurable effects and desktop integration'
 arch=('x86_64')
 license=('MIT')
-depends=('glibc' 'wlroots0.20' 'wayland' 'libxkbcommon')
-makedepends=('meson' 'ninja' 'wayland-protocols')
-optdepends=('foot: default Wayland terminal')
+depends=('glibc' 'wlroots0.20' 'wayland' 'libxkbcommon' 'pixman')
+makedepends=('meson' 'ninja' 'wayland-protocols' 'libdrm' 'scenefx')
+optdepends=('foot: default Wayland terminal'
+            'fuzzel: default application launcher'
+            'wofi: fallback application launcher'
+            'waybar: workspace panel'
+            'mako: desktop notifications'
+            'swaybg: wallpaper'
+            'grim: screenshots'
+            'slurp: screenshot regions and output selection'
+            'swaylock: screen locking'
+            'swayidle: idle actions'
+            'xorg-xwayland: optional X11 application support'
+            'pipewire: screen sharing transport'
+            'wireplumber: PipeWire session manager'
+            'xdg-desktop-portal-wlr>=0.9.0: monitor sharing, window sharing and portal screenshots'
+            'xdg-desktop-portal-gtk: general desktop dialogs'
+            'scenefx: OpenGL effects with opossumwm-fx')
 source=("$pkgname-$pkgver.tar.gz")
-sha256sums=('dc012f12ad1268c5570bce4564534f607cb4e9a2f30b32d22e9753c1dcb14916')
+sha256sums=('ddefeb1b57084c49dc71a9db209c6efdccad014304decff6ee3bcd6197c3bc5e')
 
 build() {
-  arch-meson "$pkgname-$pkgver" build
+  arch-meson "$pkgname-$pkgver" build -Dscenefx=enabled
   meson compile -C build
 }
 

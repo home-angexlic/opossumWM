@@ -1,0 +1,7 @@
+#!/bin/sh
+# Start this script from opossumwm-session, or with opossumwm --nested --startup.
+# Point these paths at examples/desktop if you are running an uninstalled build.
+waybar -c /usr/share/opossumwm/desktop/waybar.jsonc -s /usr/share/opossumwm/desktop/waybar.css &
+mako &
+swaybg -c '#183728' &
+foot &

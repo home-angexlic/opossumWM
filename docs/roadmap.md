@@ -1,0 +1,26 @@
+# Remaining work
+
+## Phase 1 and Phase 2 follow-up
+
+- Verify direct DRM and libinput sessions on physical Arch Linux hardware, including monitor unplug and reconnect, multiple connector modes, fractional scales, and suspend/resume. Nested output removal and client migration have a smoke test.
+- Add optional scrolling tiling. Dwindle, master-stack, monocle, and manual floating are available today.
+- Apply active-output resolution, refresh rate, and scaling changes without reopening the output. Explicit output positions already reload.
+- Add keyboard layout and repeat configuration, touchpad settings, natural scrolling, and gestures. The default click and pointer focus modes are now configurable.
+
+## Phase 3 and Phase 4 follow-up
+
+- Add gradient borders with rounded-corner support. The current theme system supports solid RGBA borders and configurable shadows.
+- Verify SceneFX rounding, blur tuning, damage behavior, and integrated-GPU performance on physical hardware. Build verification and Pixman smoke tests run on Arch.
+- Add minimize and restore transitions once minimization is implemented. Add compositor theme integration and blur for shell surfaces.
+
+## Phase 5 follow-up
+
+- Verify Steam login and game launch on a kernel with 32-bit x86 support. Verify Vesktop login and screen sharing in a call. A nested Arch run reached the Discord sign-in screen on native Wayland. Expand XWayland coverage to games and more X11 toolkits.
+- Verify the display-manager session, Swaylock authentication, suspend and resume, and multi-display sharing on physical hardware.
+- Add idle inhibition and output power management.
+- Add window list and taskbar integration, plus support for blur and theme accents on panel surfaces.
+
+## Phase 6
+
+- Use the nested benchmark and frame tracing workflow to profile idle CPU, RAM, frame pacing, and latency on physical GPUs. Test the low-effects and GPU presets under load.
+- Verify monitor and window sharing with xdg-desktop-portal-wlr 0.9.0 or later on physical GPUs and across multiple monitors. Investigate the earlier stalls with the GStreamer PipeWire consumer.

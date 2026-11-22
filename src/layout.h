@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef OPOSSUMWM_LAYOUT_H
+#define OPOSSUMWM_LAYOUT_H
+
+#include <stddef.h>
+#include <wlr/util/box.h>
+
+enum layout_kind {
+	LAYOUT_DWINDLE,
+	LAYOUT_MASTER,
+	LAYOUT_MONOCLE,
+	LAYOUT_COUNT,
+};
+
+struct layout {
+	struct wlr_box remaining;
+	struct wlr_box stack;
+	enum layout_kind kind;
+	size_t count, index;
+	int split, inner_gap;
+};
+
+void layout_begin(struct layout *layout, struct wlr_box area, enum layout_kind kind,
+	size_t count, int split, int inner_gap, int outer_gap);
+struct wlr_box layout_next(struct layout *layout);
+
+#endif

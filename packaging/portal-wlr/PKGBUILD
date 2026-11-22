@@ -1,0 +1,24 @@
+pkgname=xdg-desktop-portal-wlr
+pkgver=0.9.0
+pkgrel=1
+pkgdesc='XDG Desktop Portal backend with monitor and window capture on wlroots compositors'
+arch=('x86_64')
+url='https://github.com/emersion/xdg-desktop-portal-wlr'
+license=('MIT')
+depends=('glibc' 'grim' 'libdrm' 'libinih' 'libpipewire' 'mesa' 'pipewire'
+         'pipewire-session-manager' 'slurp' 'systemd-libs' 'wayland' 'xdg-desktop-portal')
+makedepends=('meson' 'ninja' 'scdoc' 'wayland-protocols')
+optdepends=('fuzzel: monitor and window chooser')
+provides=('xdg-desktop-portal-impl')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('b1ffd69748e565a2628ac2a6837f9e46697d6e44a0f11d2719b46d99572f1c13')
+
+build() {
+  arch-meson "$pkgname-$pkgver" build -Dsd-bus-provider=libsystemd -Dsystemd=enabled -Dman-pages=enabled
+  meson compile -C build
+}
+
+package() {
+  meson install -C build --destdir "$pkgdir" --no-rebuild
+  install -Dm644 "$pkgname-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,151 @@
+/* SPDX-License-Identifier: MIT */
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include "animation.h"
+
+uint64_t animation_time(const struct timespec *time) {
+	return (uint64_t)time->tv_sec * UINT64_C(1000000000) + (uint64_t)time->tv_nsec;
+}
+
+uint64_t animation_now(void) {
+	struct timespec now;
+	return clock_gettime(CLOCK_MONOTONIC, &now) == 0 ? animation_time(&now) : 0;
+}
+
+bool animation_parse_curve(const char *name, enum animation_curve *curve) {
+	static const char *const names[] = {"ease-out", "linear", "spring", "bounce"};
+	if (strcmp(name, "ease_out_cubic") == 0) {
+		*curve = CURVE_EASE_OUT;
+		return true;
+	}
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+		if (strcmp(names[i], name) == 0) {
+			*curve = (enum animation_curve)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool animation_parse_style(const char *name, enum animation_style *style) {
+	static const char *const names[] = {"slide", "fade", "zoom", "pop", "scale"};
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+		if (strcmp(names[i], name) == 0) {
+			*style = (enum animation_style)i;
+			return true;
+		}
+	}
+	return false;
+}
+
+void animation_start(struct animation *animation, uint64_t now,
+		const struct animation_settings *settings) {
+	*animation = (struct animation){
+		.started = now,
+		.duration = now != 0 ? (uint64_t)settings->duration_ms * UINT64_C(1000000) : 0,
+		.curve = settings->curve,
+		.stiffness = settings->stiffness,
+		.damping = settings->damping,
+	};
+}
+
+void animation_offset(const struct animation_settings *settings, int auto_x, int auto_y,
+		int *dx, int *dy) {
+	*dx = *dy = 0;
+	if (settings->style != STYLE_SLIDE) {
+		return;
+	}
+	int distance = abs(auto_x) + abs(auto_y);
+	switch (settings->direction) {
+	case DIR_AUTO: *dx = auto_x; *dy = auto_y; break;
+	case DIR_UP: *dy = distance; break;
+	case DIR_DOWN: *dy = -distance; break;
+	case DIR_LEFT: *dx = distance; break;
+	case DIR_RIGHT: *dx = -distance; break;
+	}
+}
+
+double animation_window_scale(enum animation_style style) {
+	switch (style) {
+	case STYLE_ZOOM: return 0.78;
+	case STYLE_POP: return 0.69;
+	case STYLE_SCALE: return 0.50;
+	default: return 1;
+	}
+}
+
+struct appearance appearance_scaled(struct appearance appearance, double scale) {
+	double change = appearance.scale - scale;
+	appearance.box.x += (int)lround(appearance.box.width * change / 2);
+	appearance.box.y += (int)lround(appearance.box.height * change / 2);
+	appearance.scale = scale;
+	return appearance;
+}
+
+static double bounce(double t) {
+	const double factor = 7.5625, span = 2.75;
+	if (t < 1 / span) {
+		return factor * t * t;
+	}
+	if (t < 2 / span) {
+		t -= 1.5 / span;
+		return factor * t * t + 0.75;
+	}
+	if (t < 2.5 / span) {
+		t -= 2.25 / span;
+		return factor * t * t + 0.9375;
+	}
+	t -= 2.625 / span;
+	return factor * t * t + 0.984375;
+}
+
+double animation_progress(struct animation *animation, uint64_t now) {
+	if (animation->duration == 0 || now == 0 ||
+			(now >= animation->started && now - animation->started >= animation->duration)) {
+		animation->duration = 0;
+		return 1;
+	}
+	if (now <= animation->started) {
+		return 0;
+	}
+	double t = (double)(now - animation->started) / animation->duration;
+	switch (animation->curve) {
+	case CURVE_LINEAR:
+		return t;
+	case CURVE_SPRING:
+		return 1 - exp(-animation->damping * t) * cos(sqrt(animation->stiffness) * t);
+	case CURVE_BOUNCE:
+		return bounce(t);
+	case CURVE_POP:
+		t -= 1;
+		return 1 + t * t * (3.2 * t + 2.2);
+	case CURVE_EASE_OUT:
+		break;
+	}
+	double remaining = 1 - t;
+	return 1 - remaining * remaining * remaining;
+}
+
+float opacity_mix(float from, float to, double progress) {
+	return (float)fmin(1, fmax(0, from + (to - from) * progress));
+}
+
+static int mix_int(int from, int to, double progress) {
+	return (int)lround(from + ((double)to - from) * progress);
+}
+
+struct appearance appearance_mix(struct appearance from, struct appearance to, double progress) {
+	int width = mix_int(from.box.width, to.box.width, progress);
+	int height = mix_int(from.box.height, to.box.height, progress);
+	return (struct appearance){
+		.box = {
+			.x = mix_int(from.box.x, to.box.x, progress),
+			.y = mix_int(from.box.y, to.box.y, progress),
+			.width = width > 0 ? width : 1,
+			.height = height > 0 ? height : 1,
+		},
+		.opacity = opacity_mix(from.opacity, to.opacity, progress),
+		.scale = from.scale + (to.scale - from.scale) * progress,
+	};
+}

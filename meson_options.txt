@@ -1,0 +1,1 @@
+option('scenefx', type: 'feature', value: 'auto', description: 'Build the optional opossumwm-fx GLES compositor')

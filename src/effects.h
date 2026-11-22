@@ -1,0 +1,59 @@
+/* SPDX-License-Identifier: MIT */
+#ifndef OPOSSUMWM_EFFECTS_H
+#define OPOSSUMWM_EFFECTS_H
+
+#include "animation.h"
+
+struct server;
+struct wlr_backend;
+struct wlr_output;
+struct wlr_renderer;
+struct wlr_scene_tree;
+struct wlr_surface;
+
+struct effect_options {
+	struct animation_settings animations[ANIM_EVENT_COUNT];
+	bool decorations, shadows, blur, background_enabled;
+	int border_size, rounding, shadow_size;
+	float active_opacity, inactive_opacity, shadow_softness;
+	float blur_strength, blur_noise, blur_brightness, blur_saturation;
+	float active_border[4], inactive_border[4], background[4], shadow_color[4];
+	int blur_radius, blur_passes;
+};
+
+struct window_style {
+#ifdef OPOSSUMWM_SCENEFX
+	struct wlr_scene_rect *border;
+	struct wlr_scene_shadow *shadow;
+	struct wlr_scene_blur *blur;
+#else
+	struct wlr_scene_rect *borders[4];
+	struct wlr_scene_tree *shadow;
+	struct wlr_scene_buffer *shadow_parts[8];
+#endif
+	struct wlr_box clip;
+	bool scaled;
+};
+
+struct effect_options effects_default_options(void);
+bool effects_use_clip(const struct effect_options *options);
+bool effects_configure(struct server *server, const struct effect_options *options);
+struct wlr_renderer *effects_create_renderer(struct wlr_backend *backend);
+bool effects_init(struct server *server);
+void effects_finish(struct server *server);
+void effects_window_update(struct server *server, struct window_style *style,
+	struct wlr_scene_tree *content, struct wlr_box geometry, double scale,
+	float life, float focus, float opacity,
+	bool framed, bool floating);
+bool effects_surface_coords(struct wlr_scene_tree *content, struct wlr_surface *surface,
+	double x, double y, double *sx, double *sy);
+void effects_window_buffers(const struct effect_options *options, struct wlr_scene_tree *content,
+	struct wlr_box geometry, float life, float focus, float opacity, bool framed, bool floating);
+void effects_snapshot(struct server *server, struct wlr_output *output,
+	struct wlr_scene_tree *content, struct appearance from, int dx, int dy,
+	enum animation_event event);
+bool effects_frame(struct server *server, struct wlr_output *output, uint64_t now);
+void effects_clear_snapshots(struct server *server, struct wlr_output *output);
+void effects_schedule(struct wlr_output *output);
+
+#endif

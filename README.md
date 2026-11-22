@@ -1,6 +1,6 @@
 # opossumWM
 
-opossumWM is an MIT-licensed Wayland compositor for Linux. Version 0.1.0 is the first development milestone. It opens native Wayland applications in a stacked desktop, routes keyboard and pointer input, and uses the wlroots scene graph to render damaged regions.
+opossumWM is an MIT-licensed Wayland compositor for Linux. The Arch package supports sharing monitors and individual windows through xdg-desktop-portal-wlr 0.9.0. An optional SceneFX build adds GPU rounded corners and background blur.
 
 ## Requirements
 
@@ -41,10 +41,10 @@ Press **Super+Shift+Escape** to quit. If the parent desktop captures the shortcu
 
 ## Build the editable source with Meson
 
-The Arch recipe packages the bundled 0.1.0 source archive. Run these commands from the repository root to build local code changes.
+The Arch recipe packages the bundled 0.6.0 source archive. Run these commands from the repository root to build local code changes.
 
 ```sh
-sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon foot
+sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libdrm pixman foot
 meson setup build --buildtype=release
 meson compile -C build
 ./build/opossumwm --version
@@ -66,11 +66,25 @@ WLR_RENDERER=pixman ./build/opossumwm --nested --startup foot
 
 | Input | Action |
 | --- | --- |
-| Click a window | Focus it and bring it to the front |
+| Click a window | Focus the window |
 | Super+Return | Start a terminal |
-| Super+Tab | Cycle through mapped windows |
+| Super+D | Open Fuzzel or the Wofi fallback |
+| Super+Shift+R | Reload the configuration |
+| Super+Tab or Super+arrow | Cycle focus or focus a window in that direction |
 | Super+Q | Ask the focused application to close |
+| Super+1–9 | Switch workspace |
+| Super+Shift+1–9 | Send the focused window to another workspace |
+| Super+Space | Cycle this workspace through dwindle, master-stack, and monocle |
+| Super+V | Toggle tiling and floating |
+| Super+F or Super+M | Toggle fullscreen or maximize |
+| Super+Shift+arrow | Move a floating window or swap two tiled windows |
+| Super+Ctrl+arrow | Resize a floating window or adjust the main tile split |
+| Super+left drag / Super+right drag | Move or resize a floating window |
+| Super+Shift+S | Put the focused window in the single-window scratchpad |
+| Super+S | Show or hide the scratchpad window |
 | Super+Shift+Escape | End the opossumWM session |
+
+Super is the Windows key on most keyboards. Workspaces use the number row. In monocle, use Super+Tab to cycle windows that share the same tile.
 
 Set `OPOSSUMWM_TERMINAL` to an executable name or path before starting opossumWM to replace the default. Use `--startup 'command with arguments'` to run a shell command on the nested display. To launch a separate native client from your host terminal, take the socket name printed by opossumWM and run `WAYLAND_DISPLAY=wayland-N foot`, substituting that name.
 
@@ -78,12 +92,77 @@ The parent compositor can intercept your shortcuts. Close the **opossumWM** host
 
 See [testing and TTY launch](docs/testing.md) and [architecture](docs/architecture.md) for details.
 
-## Phase 1 coverage
+## Try the desktop tools
 
-- Wayland core surface and subsurface handling, `xdg-shell` v5 toplevels and popups, and the standard Wayland data-device clipboard path.
-- Nested Wayland backend, one nested output window, and an explicit DRM/libinput mode for hardware testing.
-- Click-to-focus, active-window state, application launch, orderly shutdown, and client window-close requests.
+Install Waybar, Fuzzel, Mako, and swaybg for a bar, launcher, notifications, and wallpaper. With the Arch package installed, start them together inside a nested session.
 
-Tiling, floating-window controls, workspaces, fullscreen, output configuration, TOML, animations and effects are future milestones. Desktop protocols for a panel, screenshots, screen sharing, locking and XWayland are also pending.
+```sh
+sudo pacman -S --needed waybar fuzzel mako swaybg
+opossumwm --nested --startup /usr/share/opossumwm/desktop/autostart
+```
+
+Use the workspace buttons in Waybar and press **Super+D** for the launcher. [Desktop setup, screenshots, locking, XWayland, and portals](docs/desktop.md)
+
+## Configure and reload
+
+The first launch creates `~/.config/opossumwm/config.toml`, or its equivalent under `$XDG_CONFIG_HOME`. Edit it to customize layouts, gaps, focus, colors, animation settings, keyboard and mouse shortcuts, and application rules. Press **Super+Shift+R** to apply your changes in the current session.
+
+```sh
+opossumwm --check-config
+opossumwm --check-config --config /path/to/config.toml
+```
+
+[Configuration guide](docs/configuration.md) · [Example TOML](examples/config.toml) · [Remaining features](docs/roadmap.md)
+
+## Performance
+
+The nested Arch benchmark recorded about 14 MiB of compositor PSS with 24 Foot windows and no output submissions during the four-second idle samples. Use `--frame-trace FILE` to capture frame and presentation timings. [Measurements and reproduction steps](docs/performance.md)
+
+## Visual effects
+
+The standard `opossumwm` command animates window opening and closing, layout movement and resizing, workspace changes, fullscreen, floating transitions, and the scratchpad. Focus changes animate the border and the unfocused window's opacity. Interactive dragging follows the pointer directly.
+
+```sh
+opossumwm --nested --startup foot --animation-ms 240 --animation-curve spring
+```
+
+| Option | Effect |
+| --- | --- |
+| `--animation-ms N` | Set the animation duration from 0 to 2000 ms. The default is 180 ms. |
+| `--animation-curve CURVE` | Choose `ease-out`, `linear`, `spring`, or `bounce`. |
+| `--window-animation STYLE` | Choose `slide`, `fade`, `zoom`, `pop`, or `scale` for opening, closing, and the scratchpad. |
+| `--no-animations` | Disable animation timelines. |
+| `--no-decorations` | Disable borders and the styled background. It also disables SceneFX corner rounding. |
+| `--no-shadows` | Disable floating window shadows. |
+| `--inactive-opacity P` | Set opacity for unfocused windows from 0 to 1. The default is 0.94. |
+
+To run with the plain Phase 2 appearance, use all four switches below.
+
+```sh
+opossumwm --nested --startup foot --no-animations --no-decorations --no-shadows --inactive-opacity 1
+```
+
+### GPU rounded corners and blur
+
+The Arch build also produces `opossumwm-fx`. It uses SceneFX 0.5 and needs a DRM render device with OpenGL ES support. If you built outside `makepkg`, install `scenefx` and configure Meson with `-Dscenefx=enabled`. The standard command can be built on its own with `-Dscenefx=disabled`.
+
+```sh
+sudo pacman -S --needed scenefx
+opossumwm-fx --nested --startup foot --blur
+```
+
+Open a second terminal with Super+Return, then press Super+V to float it over the first. Blur is opt-in and applies behind floating windows, which become partially translucent in this mode. Adjust the effect with `--blur-radius`, `--blur-passes`, or `--blur-strength`. Use `opossumwm` for Pixman and other standard wlroots renderers.
+
+The portable effects passed nested Arch testing. The SceneFX executable builds and detects a missing DRM device. Rounded-corner and blur rendering still need a GPU test.
+
+## Window management
+
+- **Dwindle** divides the remaining area along its longer side for each successive tile. **Master-stack** places the first tile beside a vertical stack. **Monocle** gives the tiled windows the same area and raises the focused one. Tiles use eight-pixel gaps.
+- All outputs switch to the same numbered workspace. Each workspace remembers its layout and focus. Within it, each output tiles the windows assigned to that output. Windows relocate to an available output when their output closes.
+- To try multiple outputs in a nested session, use `opossumwm --nested --outputs 2 --startup foot`. The parent compositor places the resulting host windows.
+- Fullscreen hides other windows on that output. Maximizing fills the output while keeping other windows available.
+- Send a visible scratchpad window to another workspace to return it to regular window management and free the scratchpad slot.
+
+The smoke test uses the Pixman renderer in nested Arch Linux. Physical DRM output, GPU rendering, and physical hotplug still need hardware testing. The roadmap tracks remaining animations, gradient borders, desktop features, and hardware checks.
 
 The implementation follows the wlroots 0.20.2 API and draws on the upstream TinyWL example. The upstream license notices are included. [wlroots 0.20.2 TinyWL](https://gitlab.freedesktop.org/wlroots/wlroots/-/tree/0.20.2/tinywl)
