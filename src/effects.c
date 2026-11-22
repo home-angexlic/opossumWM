@@ -855,7 +855,8 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 	ghost->dx = dx;
 	ghost->dy = dy;
 	ghost->target_scale = 1;
-	ghost->fade = settings->style != STYLE_SCALE;
+	ghost->fade = settings->style != STYLE_SCALE &&
+		(event != ANIM_WORKSPACE || settings->style != STYLE_SLIDE);
 	double scale = animation_window_scale(settings->style);
 	if (scale != 1) {
 		struct appearance target = appearance_scaled(from, scale);

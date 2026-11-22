@@ -82,7 +82,7 @@ Blur applies behind floating windows on SceneFX. Radius ranges from 1 to 30, pas
 
 ## Animations
 
-By default, windows zoom in and out over 220 ms, and workspace switches slide over 250 ms. Tiled windows with very little room to slide on multi-monitor layouts also scale in slightly.
+By default, windows zoom in and out over 220 ms, and workspace switches slide over 250 ms. Workspace slides move existing windows at their normal opacity and size. On multi-monitor layouts, slides stay within the output bounds.
 
 ```toml
 [animations.window]

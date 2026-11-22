@@ -529,18 +529,21 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 	view->from = view->visual;
 	if (revealing) {
 		view->from = appearance_scaled(target, animation_window_scale(settings->style));
-		view->from.opacity = settings->style == STYLE_SCALE ? 1 : 0.18f;
+		bool workspace_slide = event == ANIM_WORKSPACE && settings->style == STYLE_SLIDE;
+		view->from.opacity = workspace_slide || settings->style == STYLE_SCALE ? 1 : 0.18f;
 		int dx, dy;
 		if (event == ANIM_WORKSPACE) {
 			dx = view->reveal_x;
 			dy = view->reveal_y;
 			contain_workspace_slide(view, view->from, &dx, &dy, false);
-			/* A nearly edge-to-edge tile has little room to slide on adjacent outputs. */
-			if (settings->style == STYLE_SLIDE && abs(dx) + abs(dy) < 24) {
-				view->from = appearance_scaled(view->from, 0.90);
-			}
 		} else {
 			animation_offset(settings, 0, 48, &dx, &dy);
+		}
+		if (workspace_slide && dx == 0 && dy == 0) {
+			view->revealing = false;
+			view->motion.duration = 0;
+			apply_visual(view, target);
+			return;
 		}
 		view->from.box.x += dx;
 		view->from.box.y += dy;
@@ -1143,8 +1146,10 @@ static void switch_workspace(struct output *output, unsigned int index, bool foc
 			if (settings->duration_ms != 0 && visible(view)) {
 				int exit_x = -dx, exit_y = -dy;
 				contain_workspace_slide(view, view->visual, &exit_x, &exit_y, true);
-				effects_snapshot(server, view->output, view->content, view->visual,
-					exit_x, exit_y, ANIM_WORKSPACE, NULL);
+				if (settings->style != STYLE_SLIDE || exit_x != 0 || exit_y != 0) {
+					effects_snapshot(server, view->output, view->content, view->visual,
+						exit_x, exit_y, ANIM_WORKSPACE, NULL);
+				}
 			}
 			set_shown(view, false);
 		}

@@ -549,13 +549,14 @@ xdotool key super+q
 wait_for_frame solid 300 345
 echo "PASS: opening another window animates the existing tile, and dropping a tile reorders the split"
 
-# The departing window slides across the normal outer gap before fading away.
+# Workspace slides move full-opacity content, independently of window fades.
 xdotool key super+2
-wait_for_frame fade 0 345
+wait_for_frame solid 0 345
 wait_for_frame background 300 345
 xdotool key super+1
-wait_for_frame fade 300 345
 wait_for_frame solid 300 345
+capture_matches background 1070 345
+wait_for_frame solid 1070 345
 xdotool key super+v
 wait_for_frame moving-border 300 345
 wait_for_frame floating-shadow 300 345
