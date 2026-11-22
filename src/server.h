@@ -63,6 +63,7 @@ struct server {
 	struct input_keyboard *active_keyboard;
 	xkb_layout_index_t keyboard_group;
 	struct wlr_output *selected_output;
+	bool keyboard_monitor_selected;
 	struct wlr_ext_workspace_manager_v1 *workspace_manager;
 	struct view *scratchpad;
 
@@ -153,6 +154,7 @@ void view_update_config(struct server *server, const struct config *previous);
 void view_finish(struct server *server);
 void view_schedule_layout(struct server *server);
 void view_restore_focus(struct server *server);
+void view_focus_monitor(struct server *server, bool next);
 struct wlr_output *view_placement_output(struct server *server);
 void view_add_popup(struct server *server, struct wlr_xdg_popup *xdg, struct wlr_scene_tree *parent);
 bool view_effects_frame(struct server *server, struct wlr_output *output, uint64_t now);
@@ -162,6 +164,8 @@ void view_close_focused(struct server *server);
 void view_switch_workspace(struct output *output, unsigned int index, bool focus);
 void view_send_to_workspace(struct server *server, unsigned int index);
 void view_cycle_layout(struct server *server);
+void view_promote_to_master(struct server *server);
+void view_adjust_master_count(struct server *server, int amount);
 void view_toggle_floating(struct server *server);
 void view_toggle_fullscreen(struct server *server);
 void view_toggle_maximized(struct server *server);

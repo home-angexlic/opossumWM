@@ -14,6 +14,8 @@ enum binding_action {
 	BIND_SCRATCHPAD, BIND_STORE_SCRATCHPAD, BIND_QUIT, BIND_RELOAD,
 	BIND_WORKSPACE, BIND_SEND, BIND_FOCUS, BIND_MOVE, BIND_RESIZE,
 	BIND_DRAG, BIND_DRAG_RESIZE, BIND_KEYBOARD_NEXT,
+	BIND_MONITOR_PREV, BIND_MONITOR_NEXT, BIND_PROMOTE,
+	BIND_MASTER_INCREASE, BIND_MASTER_DECREASE,
 };
 
 struct binding {
@@ -36,6 +38,7 @@ enum rule_field {
 
 struct placement {
 	unsigned int fields, workspace;
+	char *output;
 	bool floating;
 	int width, height, x, y;
 	float opacity;
@@ -70,7 +73,7 @@ struct config {
 	struct keyboard_options keyboard;
 	struct touchpad_options touchpad;
 	enum layout_kind layouts[WORKSPACE_COUNT];
-	int gaps_inner, gaps_outer;
+	int gaps_inner, gaps_outer, master_count;
 	bool focus_follows_mouse;
 	struct binding bindings[MAX_BINDINGS];
 	size_t binding_count;

@@ -6,7 +6,8 @@
 # layout = "dwindle"
 # gaps_inner = 8
 # gaps_outer = 8
-# focus = "click"
+# focus = "pointer"              # Set "click" to focus with mouse clicks
+# master_count = 1               # Starting number of master tiles
 
 [theme]
 # preset = "dark"
@@ -67,6 +68,7 @@
 
 # [[rules]]
 # app_id = "my.app"
+# output = "DP-2"                  # Exact output name from wayland-info
 # floating = true
 # workspace = 2
 # width = 700

@@ -8,7 +8,7 @@ struct workspace {
 	struct view *focused;
 	struct wlr_ext_workspace_handle_v1 *handle;
 	enum layout_kind layout;
-	int split;
+	int split, master_count;
 };
 
 struct output {

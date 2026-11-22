@@ -130,6 +130,11 @@ static bool execute_binding(struct server *server, const struct binding *binding
 	case BIND_FOCUS_NEXT: view_focus_next(server); break;
 	case BIND_CLOSE: view_close_focused(server); break;
 	case BIND_LAYOUT: view_cycle_layout(server); break;
+	case BIND_MONITOR_PREV: view_focus_monitor(server, false); break;
+	case BIND_MONITOR_NEXT: view_focus_monitor(server, true); break;
+	case BIND_PROMOTE: view_promote_to_master(server); break;
+	case BIND_MASTER_INCREASE: view_adjust_master_count(server, 1); break;
+	case BIND_MASTER_DECREASE: view_adjust_master_count(server, -1); break;
 	case BIND_FLOAT: view_toggle_floating(server); break;
 	case BIND_FULLSCREEN: view_toggle_fullscreen(server); break;
 	case BIND_MAXIMIZE: view_toggle_maximized(server); break;
@@ -385,6 +390,9 @@ static void route_pointer(struct server *server, uint32_t time, bool moved) {
 	if (server->stopping || wl_list_empty(&server->pointers)) {
 		return;
 	}
+	if (moved) {
+		server->keyboard_monitor_selected = false;
+	}
 	if (server->drag_view != NULL) {
 		view_drag_motion(server);
 		return;
@@ -474,6 +482,9 @@ static void handle_button(struct wl_listener *listener, void *data) {
 	struct wlr_pointer_button_event *event = data;
 	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
 	struct wlr_seat_pointer_state *pointer = &server->seat->pointer_state;
+	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED) {
+		server->keyboard_monitor_selected = false;
+	}
 
 	if (server->blocked_button != 0) {
 		if (event->button == server->blocked_button && event->state == WL_POINTER_BUTTON_STATE_RELEASED) {

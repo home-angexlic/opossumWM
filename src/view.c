@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 #include <wlr/config.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output.h>
@@ -391,12 +392,16 @@ bool view_surface_coords(struct view *view, struct wlr_surface *surface,
 }
 
 struct wlr_output *view_placement_output(struct server *server) {
+	struct wlr_output *selected = server->selected_output;
+	if (server->keyboard_monitor_selected && output_find(server, selected) != NULL && selected->enabled) {
+		return selected;
+	}
 	struct wlr_output *device = wlr_output_layout_output_at(server->output_layout,
 		server->cursor->x, server->cursor->y);
 	if (output_find(server, device) != NULL && device->enabled) {
 		return device;
 	}
-	device = server->selected_output;
+	device = selected;
 	if (output_find(server, device) != NULL && device->enabled) {
 		return device;
 	}
@@ -495,6 +500,36 @@ void view_restore_focus(struct server *server) {
 	view_focus(server, first_visible(server));
 }
 
+static struct output *selected_output(struct server *server) {
+	struct output *output = output_find(server, server->selected_output);
+	if (output == NULL || !output->device->enabled) {
+		output = output_find(server, view_placement_output(server));
+	}
+	return output;
+}
+
+void view_focus_monitor(struct server *server, bool next) {
+	if (server->locked || server->focused_layer != NULL || server->drag_view != NULL) {
+		return;
+	}
+	struct output *current = selected_output(server);
+	struct wl_list *head = &server->outputs;
+	struct wl_list *start = current != NULL ? &current->link : head;
+	for (struct wl_list *link = next ? start->prev : start->next; link != start;
+			link = next ? link->prev : link->next) {
+		if (link == head) {
+			continue;
+		}
+		struct output *output = wl_container_of(link, output, link);
+		if (output->device->enabled) {
+			server->selected_output = output->device;
+			server->keyboard_monitor_selected = true;
+			view_restore_focus(server);
+			return;
+		}
+	}
+}
+
 static void reflow_output(struct output *output, enum animation_event event, int dx, int dy) {
 	struct server *server = output->server;
 	struct view *view, *fullscreen = NULL;
@@ -517,7 +552,7 @@ static void reflow_output(struct output *output, enum animation_event event, int
 	}
 	struct workspace *ws = &output->workspaces[output->workspace];
 	struct layout layout;
-	layout_begin(&layout, area, ws->layout, tiled, ws->split,
+	layout_begin(&layout, area, ws->layout, tiled, (size_t)ws->master_count, ws->split,
 		server->config.gaps_inner, server->config.gaps_outer);
 	wl_list_for_each(view, &server->views, link) {
 		if (!on_workspace(view, output)) {
@@ -590,10 +625,13 @@ void view_update_config(struct server *server, const struct config *previous) {
 	struct output *output;
 	wl_list_for_each(output, &server->outputs, link) {
 		for (size_t i = 0; i < WORKSPACE_COUNT; ++i) {
+			struct workspace *workspace = &output->workspaces[i];
 			if (server->config.layouts[i] != previous->layouts[i]) {
-				struct workspace *workspace = &output->workspaces[i];
 				workspace->layout = server->config.layouts[i];
 				workspace->split = workspace->layout == LAYOUT_MASTER ? 55 : 50;
+			}
+			if (server->config.master_count != previous->master_count) {
+				workspace->master_count = server->config.master_count;
 			}
 		}
 	}
@@ -753,10 +791,7 @@ void view_send_to_workspace(struct server *server, unsigned int index) {
 }
 
 void view_cycle_layout(struct server *server) {
-	struct output *output = output_find(server, server->selected_output);
-	if (output == NULL) {
-		output = output_find(server, view_placement_output(server));
-	}
+	struct output *output = selected_output(server);
 	if (output == NULL) {
 		return;
 	}
@@ -764,6 +799,43 @@ void view_cycle_layout(struct server *server) {
 	ws->layout = (ws->layout + 1) % LAYOUT_COUNT;
 	ws->split = ws->layout == LAYOUT_MASTER ? 55 : 50;
 	reflow(server, ANIM_EVENT_COUNT);
+}
+
+void view_promote_to_master(struct server *server) {
+	struct view *view = server->focused_view;
+	if (!visible(view) || view->floating || view->mode != VIEW_NORMAL) {
+		return;
+	}
+	struct output *output = output_find(server, view->output);
+	if (output == NULL || output->workspaces[output->workspace].layout == LAYOUT_MONOCLE) {
+		return;
+	}
+	struct view *first;
+	wl_list_for_each(first, &server->views, link) {
+		if (on_workspace(first, output) && !first->floating && first->mode == VIEW_NORMAL) {
+			if (first != view) {
+				wl_list_remove(&view->link);
+				wl_list_insert(first->link.prev, &view->link);
+				reflow_output(output, ANIM_EVENT_COUNT, 0, 0);
+				finish_reflow(server);
+			}
+			return;
+		}
+	}
+}
+
+void view_adjust_master_count(struct server *server, int amount) {
+	struct output *output = selected_output(server);
+	if (output == NULL) {
+		return;
+	}
+	struct workspace *ws = &output->workspaces[output->workspace];
+	int count = clamp(ws->master_count + amount, 0, MASTER_COUNT_MAX);
+	if (ws->layout == LAYOUT_MASTER && count != ws->master_count) {
+		ws->master_count = count;
+		reflow_output(output, ANIM_EVENT_COUNT, 0, 0);
+		finish_reflow(server);
+	}
 }
 
 static void center_floating(struct view *view) {
@@ -1052,9 +1124,22 @@ void view_end_drag(struct server *server, bool relocate) {
 	}
 }
 
+static struct output *rule_output(struct server *server, const char *name) {
+	if (name != NULL) {
+		struct output *output;
+		wl_list_for_each(output, &server->outputs, link) {
+			if (output->device->enabled && strcmp(name, output->device->name) == 0) {
+				return output;
+			}
+		}
+	}
+	return NULL;
+}
+
 static void map_view(struct view *view, struct view *parent, struct wlr_output *output,
 		struct wlr_box geometry, bool floating, enum view_mode mode) {
 	struct server *server = view->server;
+	struct placement place = config_placement(&server->config, view_app_id(view), view_title(view));
 	view->mapped = true;
 	view->revealing = true;
 	view->reveal_event = ANIM_OPEN;
@@ -1070,8 +1155,12 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 		view->output = output;
 		view->workspace = target->workspace;
 	}
+	target = rule_output(server, place.output);
+	if (target != NULL) {
+		view->output = target->device;
+		view->workspace = target->workspace;
+	}
 	view->float_box = (struct wlr_box){0, 0, geometry.width, geometry.height};
-	struct placement place = config_placement(&server->config, view_app_id(view), view_title(view));
 	unsigned int geometry_fields = RULE_WIDTH | RULE_HEIGHT | RULE_X | RULE_Y;
 	view->floating = (place.fields & RULE_FLOATING) != 0 ? place.floating :
 		floating || (place.fields & geometry_fields) != 0;
@@ -1190,7 +1279,9 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 		}
 		return;
 	}
-	struct wlr_output *output = view_placement_output(view->server);
+	struct placement place = config_placement(&view->server->config, view_app_id(view), view_title(view));
+	struct output *target = rule_output(view->server, place.output);
+	struct wlr_output *output = target != NULL ? target->device : view_placement_output(view->server);
 	if (output != NULL) {
 		struct wlr_box bounds;
 		output_usable_box(view->server, output, &bounds);

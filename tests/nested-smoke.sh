@@ -124,9 +124,8 @@ xdotool key super+Return
 wait_log "$log/opossum.log" 'Mapped proof.second'
 wait_log "$log/beta.log" 'wl_keyboard#[0-9]+.enter\('
 
-# Move to the left-hand tile and click to focus Alpha.
+# Hover the left-hand tile to focus Alpha without a button press.
 xdotool mousemove --window "$host_window" 265 330
-xdotool click 1
 wait_count "$log/alpha.log" 'wl_keyboard#[0-9]+.enter\(' 2
 xdotool key super+Tab
 wait_count "$log/beta.log" 'wl_keyboard#[0-9]+.enter\(' 2
@@ -182,6 +181,15 @@ after_key "$log/beta.log" "$enter" super+1
 
 after_key "$log/beta.log" "$configure\(538, 724," super+ctrl+Left
 after_key "$log/beta.log" "$configure\(485, 724," super+space
+after_key "$log/beta.log" "$configure\(591, 724," super+shift+Return
+after_key "$log/beta.log" "$configure\(1084, 358," super+i
+after_key "$log/beta.log" "$configure\(591, 724," super+o
+after_key "$log/beta.log" "$configure\(1084, 358," super+o
+after_key "$log/beta.log" "$configure\(591, 724," super+i
+after_key "$log/alpha.log" "$enter" super+Right
+after_key "$log/beta.log" "$configure\(485, 724," super+shift+Return
+after_key "$log/beta.log" "$enter" super+Right
+echo "PASS: hover focus, promotion to master, and adjustable master tile count"
 after_key "$log/beta.log" "$configure\(1084, 724," super+space
 after_key "$log/beta.log" "$configure\(538, 724," super+space
 after_key "$log/beta.log" "$configure\(1100, 740," super+f
@@ -241,6 +249,16 @@ cat >"$log/multi.toml" <<'TOML'
 "Alt+3" = "workspace:3"
 "Alt+4" = "workspace:4"
 "Alt+Shift+4" = "send:4"
+"Alt+comma" = "focus-monitor-prev"
+"Alt+period" = "focus-monitor-next"
+
+[[rules]]
+app_id = "proof.migration"
+output = "disconnected-test-output"
+
+[[rules]]
+app_id = "proof.other-output"
+output = "WL-2"
 TOML
 WAYLAND_DISPLAY="$socket" WLR_RENDERER=pixman "$wm" "${plain_flags[@]}" --nested --outputs 2 \
 	--config "$log/multi.toml" --verbose \
@@ -282,6 +300,7 @@ wait_log "$log/migration.log" "$enter"
 
 point_in_host 800 550
 xdotool click 1 key alt+3
+point_in_host 800 180
 WAYLAND_DISPLAY="$multi_socket" WAYLAND_DEBUG=client foot -c /dev/null -a proof.other-output \
 	-o colors-dark.background=254b3d 2>"$log/other-output.log" &
 wait_log "$log/other-output.log" "$enter"
@@ -306,6 +325,14 @@ PYTEST
 
 output_color WL-1 253e5b present
 output_color WL-2 254b3d present
+after_key "$log/migration.log" "$enter" alt+comma
+after_key "$log/other-output.log" "$enter" alt+period
+after_key "$log/other-output.log" "$leave" alt+2
+output_color WL-1 253e5b present
+output_color WL-2 254b3d absent
+after_key "$log/other-output.log" "$enter" alt+3
+output_color WL-2 254b3d present
+echo "PASS: output rules, fallback for a missing output, and keyboard monitor focus"
 point_in_host 800 180
 xdotool click 1 key alt+2
 output_color WL-1 253e5b absent

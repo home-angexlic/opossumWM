@@ -241,9 +241,10 @@ static bool read_blur(toml_datum_t table, struct effect_options *effects) {
 }
 
 static bool read_general(toml_datum_t table, struct config *config) {
-	if (!check_table(table, "general", "layout gaps_inner gaps_outer focus") ||
+	if (!check_table(table, "general", "layout gaps_inner gaps_outer focus master_count") ||
 			!read_int(table, "gaps_inner", &config->gaps_inner, 0, 256) ||
-			!read_int(table, "gaps_outer", &config->gaps_outer, 0, 256)) {
+			!read_int(table, "gaps_outer", &config->gaps_outer, 0, 256) ||
+			!read_int(table, "master_count", &config->master_count, 0, MASTER_COUNT_MAX)) {
 		return false;
 	}
 	toml_datum_t value = toml_get(table, "layout");
@@ -437,6 +438,9 @@ static bool parse_action(struct binding *binding, const char *name) {
 		{"scratchpad", BIND_SCRATCHPAD}, {"store-scratchpad", BIND_STORE_SCRATCHPAD},
 		{"quit", BIND_QUIT}, {"reload", BIND_RELOAD}, {"drag", BIND_DRAG}, {"drag-resize", BIND_DRAG_RESIZE},
 		{"keyboard-next", BIND_KEYBOARD_NEXT},
+		{"focus-monitor-prev", BIND_MONITOR_PREV}, {"focus-monitor-next", BIND_MONITOR_NEXT},
+		{"promote-to-master", BIND_PROMOTE}, {"master-count-increase", BIND_MASTER_INCREASE},
+		{"master-count-decrease", BIND_MASTER_DECREASE},
 	};
 	for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); ++i) {
 		if (strcmp(name, actions[i].name) == 0) {
@@ -528,6 +532,9 @@ static bool read_bindings(toml_datum_t table, struct config *config, bool mouse)
 static void default_bindings(struct config *config) {
 	static const struct { uint32_t trigger, extra; enum binding_action action; } keys[] = {
 		{XKB_KEY_Return, 0, BIND_TERMINAL}, {XKB_KEY_d, 0, BIND_LAUNCHER},
+		{XKB_KEY_Return, WLR_MODIFIER_SHIFT, BIND_PROMOTE},
+		{XKB_KEY_comma, 0, BIND_MONITOR_PREV}, {XKB_KEY_period, 0, BIND_MONITOR_NEXT},
+		{XKB_KEY_i, 0, BIND_MASTER_INCREASE}, {XKB_KEY_o, 0, BIND_MASTER_DECREASE},
 		{XKB_KEY_Tab, 0, BIND_FOCUS_NEXT}, {XKB_KEY_q, 0, BIND_CLOSE},
 		{XKB_KEY_space, 0, BIND_LAYOUT}, {XKB_KEY_v, 0, BIND_FLOAT},
 		{XKB_KEY_space, WLR_MODIFIER_SHIFT, BIND_KEYBOARD_NEXT},
@@ -566,7 +573,7 @@ static void default_bindings(struct config *config) {
 }
 
 static bool read_rule(toml_datum_t table, struct window_rule *rule) {
-	if (!check_table(table, "rules", "app_id title floating workspace width height x y opacity")) {
+	if (!check_table(table, "rules", "app_id title output floating workspace width height x y opacity")) {
 		return false;
 	}
 	toml_datum_t app_id = toml_get(table, "app_id"), title = toml_get(table, "title");
@@ -578,6 +585,10 @@ static bool read_rule(toml_datum_t table, struct window_rule *rule) {
 		return false;
 	}
 	struct placement *place = &rule->place;
+	toml_datum_t output = toml_get(table, "output");
+	if (output.type != TOML_UNKNOWN && !read_string(output, "output", &place->output)) {
+		return false;
+	}
 	int workspace = 1;
 	if (!read_bool(table, "floating", &place->floating) ||
 			!read_int(table, "workspace", &workspace, 1, WORKSPACE_COUNT) ||
@@ -598,7 +609,8 @@ static bool read_rule(toml_datum_t table, struct window_rule *rule) {
 			place->fields |= fields[i].bit;
 		}
 	}
-	return place->fields != 0 || invalid(table, "rules", "expected a placement or opacity setting");
+	return place->fields != 0 || place->output != NULL ||
+		invalid(table, "rules", "expected a placement or opacity setting");
 }
 
 static bool read_rules(toml_datum_t array, struct config *config) {
@@ -623,6 +635,7 @@ struct placement config_placement(const struct config *config, const char *app_i
 		}
 		const struct placement *match = &rule->place;
 		place.fields |= match->fields;
+		if (match->output != NULL) { place.output = match->output; }
 		if (match->fields & RULE_FLOATING) { place.floating = match->floating; }
 		if (match->fields & RULE_WORKSPACE) { place.workspace = match->workspace; }
 		if (match->fields & RULE_WIDTH) { place.width = match->width; }
@@ -942,6 +955,7 @@ static bool read_config(toml_datum_t root, struct config *config) {
 bool config_load(struct config *config, const char *path, bool allow_missing) {
 	*config = (struct config){
 		.gaps_inner = 8, .gaps_outer = 8, .effects = effects_default_options(),
+		.focus_follows_mouse = true, .master_count = 1,
 		.keyboard = {.repeat_rate = 25, .repeat_delay = 600},
 		.touchpad = {.tap_to_click = -1, .natural_scroll = -1},
 	};
@@ -1014,6 +1028,7 @@ void config_finish(struct config *config) {
 	for (size_t i = 0; i < config->rule_count; ++i) {
 		free(config->rules[i].app_id);
 		free(config->rules[i].title);
+		free(config->rules[i].place.output);
 	}
 	for (size_t i = 0; i < config->output_count; ++i) {
 		free(config->outputs[i].name);

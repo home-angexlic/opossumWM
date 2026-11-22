@@ -66,15 +66,18 @@ WLR_RENDERER=pixman ./build/opossumwm --nested --startup foot
 
 | Input | Action |
 | --- | --- |
-| Click a window | Focus the window |
+| Hover or click a window | Focus the window |
 | Super+Return | Start a terminal |
 | Super+D | Open Fuzzel or the Wofi fallback |
 | Super+Shift+R | Reload the configuration |
 | Super+Tab or Super+arrow | Cycle focus or focus a window in that direction |
 | Super+Q | Ask the focused application to close |
-| Super+1–9 | Switch workspaces on the monitor under the pointer |
+| Super+1–9 | Switch workspaces on the monitor under the pointer or selected with the keyboard |
 | Super+Shift+1–9 | Send the focused window to a workspace on its current monitor |
 | Super+Space | Cycle this workspace through dwindle, master-stack, and monocle |
+| Super+Comma / Super+Period | Focus the previous or next monitor |
+| Super+Shift+Return | Promote the focused tiled window to the first tile in dwindle or master-stack |
+| Super+I / Super+O | Increase or decrease the number of master tiles in master-stack |
 | Super+Shift+Space | Cycle the configured keyboard layouts |
 | Super+V | Toggle tiling and floating |
 | Super+F or Super+M | Toggle fullscreen or maximize |
@@ -157,8 +160,8 @@ The portable effects passed nested Arch testing. The SceneFX executable builds a
 
 ## Window management
 
-- **Dwindle** divides the remaining area along its longer side for each successive tile. **Master-stack** places the first tile beside a vertical stack. **Monocle** gives the tiled windows the same area and raises the focused one. Tiles use eight-pixel gaps.
-- Each monitor has its own workspaces 1–9, with a separate layout and remembered focus for each workspace. Super+1–9 switches the monitor under the pointer. Super+Shift+1–9 sends the focused window to another workspace on its current monitor. Waybar buttons switch workspaces on the monitor that shows them.
+- **Dwindle** divides the remaining area along its longer side for each successive tile. **Master-stack** arranges windows in a master column and a stack column. The master count belongs to each workspace on each monitor. **Monocle** gives the tiled windows the same area and raises the focused one. Tiles use eight-pixel gaps.
+- Each monitor has its own workspaces 1–9, with a separate layout and remembered focus for each workspace. A monitor selected with Super+Comma or Super+Period receives workspace shortcuts and newly opened windows until you move or click the mouse. Waybar buttons switch workspaces on the monitor that shows them. Application rules can choose a monitor by its output name.
 - When a monitor is disconnected, its active workspace's windows move to the active workspace of an available monitor. Windows from its other workspaces keep their workspace numbers.
 - To try multiple outputs in a nested session, use `opossumwm --nested --outputs 2 --startup foot`. The parent compositor places the resulting host windows.
 - Fullscreen hides other windows on that output. Maximizing fills the output while keeping other windows available.

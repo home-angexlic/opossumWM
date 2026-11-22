@@ -39,7 +39,7 @@ dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
   timeout 100 ./tests/nested-smoke.sh ./build/opossumwm
 ```
 
-The test reads rendered pixels from two Foot clients. It checks the three layouts, workspace focus, tile movement and resizing, fullscreen, maximize, floating drag, and the scratchpad. A second nested compositor verifies that keyboard switches and Waybar clicks control each monitor separately, and that visible windows migrate to the active workspace of the surviving monitor. The suite also checks XDG popup dismissal, clipboard transfer, and socket cleanup on exit, SIGTERM, and parent disconnect.
+The test reads rendered pixels and Wayland events from Foot clients. It checks the three layouts, hover focus, promotion to master, master counts from zero to two, workspace focus, tile movement and resizing, fullscreen, maximize, floating drag, and the scratchpad. A second nested compositor verifies keyboard monitor focus, window placement by output rule, workspace switching, local Waybar clicks, and window migration to the active workspace of the surviving monitor. The suite also checks XDG popup dismissal, clipboard transfer, and socket cleanup on exit, SIGTERM, and parent disconnect.
 
 ## Visual effects checks
 
