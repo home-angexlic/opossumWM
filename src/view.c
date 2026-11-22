@@ -5,6 +5,7 @@
 #include <strings.h>
 #include <wlr/config.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_foreign_toplevel_management_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/util/edges.h>
 #include <wlr/types/wlr_cursor.h>
@@ -43,6 +44,8 @@ struct view {
 	struct wlr_scene_tree *tree;
 	struct wlr_scene_tree *content;
 	struct capture_window *capture;
+	struct wlr_foreign_toplevel_handle_v1 *overview_handle;
+	struct wl_listener overview_activate;
 	struct window_style style;
 	struct animation motion, focus_motion;
 	struct appearance visual, from;
@@ -292,6 +295,15 @@ static void handle_new_decoration(struct wl_listener *listener, void *data) {
 	update_decoration(view);
 }
 
+static void overview_update_identity(struct view *view) {
+	if (view->overview_handle == NULL) {
+		return;
+	}
+	const char *title = view_title(view), *app_id = view_app_id(view);
+	wlr_foreign_toplevel_handle_v1_set_title(view->overview_handle, title != NULL ? title : "");
+	wlr_foreign_toplevel_handle_v1_set_app_id(view->overview_handle, app_id != NULL ? app_id : "");
+}
+
 static void handle_set_title(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, set_title);
@@ -301,6 +313,7 @@ static void handle_set_title(struct wl_listener *listener, void *data) {
 	}
 #endif
 	capture_window_update(view->capture, view_title(view), view_app_id(view));
+	overview_update_identity(view);
 	update_decoration(view);
 }
 
@@ -313,10 +326,14 @@ static void handle_set_app_id(struct wl_listener *listener, void *data) {
 	}
 #endif
 	capture_window_update(view->capture, view_title(view), view_app_id(view));
+	overview_update_identity(view);
 	update_decoration(view);
 }
 
 static void activate_view(struct view *view, bool active) {
+	if (view->overview_handle != NULL) {
+		wlr_foreign_toplevel_handle_v1_set_activated(view->overview_handle, active);
+	}
 #ifdef WLR_HAS_XWAYLAND
 	if (view->x11 != NULL) {
 		if (active) {
@@ -639,6 +656,10 @@ static void keep_on_output(struct wlr_box *box, struct wlr_box area) {
 }
 
 static void configure_view(struct view *view, struct wlr_box box) {
+	if (view->overview_handle != NULL) {
+		wlr_foreign_toplevel_handle_v1_set_maximized(view->overview_handle, view->mode == VIEW_MAXIMIZED);
+		wlr_foreign_toplevel_handle_v1_set_fullscreen(view->overview_handle, view->mode == VIEW_FULLSCREEN);
+	}
 #ifdef WLR_HAS_XWAYLAND
 	if (view->x11 != NULL) {
 		struct wlr_xwayland_surface *x11 = view->x11;
@@ -1521,6 +1542,52 @@ static struct output *rule_output(struct server *server, const char *name) {
 	return NULL;
 }
 
+bool view_activate_pending(struct server *server) {
+	struct view *view = server->pending_activation;
+	server->pending_activation = NULL;
+	if (view == NULL || server->stopping || server->locked || server->focused_layer != NULL) {
+		return false;
+	}
+	struct output *output = output_find(server, view->output);
+	if (output == NULL || !output->device->enabled) {
+		return false;
+	}
+	struct view *other;
+	wl_list_for_each(other, &server->views, link) {
+		if (shares_workspace(view, other) && other->mode == VIEW_FULLSCREEN &&
+				!view_descends_from(view, other)) {
+			other->mode = VIEW_NORMAL;
+		}
+	}
+	view->scratch_hidden = false;
+	view_switch_workspace(output, view->workspace, true);
+	reflow(server, ANIM_EVENT_COUNT);
+	view_focus(server, view);
+	return visible(view);
+}
+
+static void overview_request_activate(struct wl_listener *listener, void *data) {
+	struct view *view = wl_container_of(listener, view, overview_activate);
+	struct wlr_foreign_toplevel_handle_v1_activated_event *event = data;
+	struct server *server = view->server;
+	if (event->seat != server->seat || server->locked || server->stopping) {
+		return;
+	}
+	server->pending_activation = view;
+	if (server->focused_layer == NULL) {
+		view_activate_pending(server);
+	}
+}
+
+static void overview_open(struct view *view) {
+	view->overview_handle = wlr_foreign_toplevel_handle_v1_create(view->server->window_overview);
+	if (view->overview_handle != NULL) {
+		overview_update_identity(view);
+		listen_for(&view->overview_handle->events.request_activate, &view->overview_activate,
+			overview_request_activate);
+	}
+}
+
 static void map_view(struct view *view, struct view *parent, struct wlr_output *output,
 		struct wlr_box geometry, bool floating, enum view_mode mode) {
 	struct server *server = view->server;
@@ -1597,6 +1664,7 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 		restore_workspace_tiles(view);
 	}
 	wl_list_insert(server->views.prev, &view->link);
+	overview_open(view);
 	if (mode == VIEW_NORMAL) {
 		view->mode = VIEW_NORMAL;
 		reflow(server, ANIM_OPEN);
@@ -1662,6 +1730,14 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 		return;
 	}
 	struct server *server = view->server;
+	if (server->pending_activation == view) {
+		server->pending_activation = NULL;
+	}
+	if (view->overview_handle != NULL) {
+		wl_list_remove(&view->overview_activate.link);
+		wlr_foreign_toplevel_handle_v1_destroy(view->overview_handle);
+		view->overview_handle = NULL;
+	}
 	capture_window_close(view->capture);
 	view->capture = NULL;
 	if (server->drag_view == view) {
@@ -2243,6 +2319,11 @@ bool view_init(struct server *server) {
 	server->shell = wlr_xdg_shell_create(server->display, 5);
 	if (server->shell == NULL) {
 		wlr_log(WLR_ERROR, "Could not create xdg-shell");
+		return false;
+	}
+	server->window_overview = wlr_foreign_toplevel_manager_v1_create(server->display);
+	if (server->window_overview == NULL) {
+		wlr_log(WLR_ERROR, "Could not initialize the window overview protocol");
 		return false;
 	}
 	listen_for(&server->shell->events.new_toplevel, &server->new_toplevel, handle_new_toplevel);

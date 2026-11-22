@@ -69,6 +69,7 @@ WLR_RENDERER=pixman ./build/opossumwm --nested --startup foot
 | Hover or click a window | Focus the window |
 | Super+Return | Start a terminal |
 | Super+D | Open Rofi’s application menu |
+| Alt+Tab | Search open windows across workspaces and monitors. Enter switches, Escape cancels |
 | Super+Shift+R | Reload the configuration |
 | Super+Tab or Super+arrow | Cycle focus or focus a window in that direction |
 | Super+Q | Ask the focused application to close |

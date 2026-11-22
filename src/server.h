@@ -50,6 +50,8 @@ struct server {
 	struct wlr_cursor *cursor;
 	struct wlr_xcursor_manager *cursor_theme;
 	struct wlr_xdg_shell *shell;
+	struct wlr_foreign_toplevel_manager_v1 *window_overview;
+	struct view *pending_activation;
 	struct wl_event_source *pointer_refresh;
 
 	struct wl_list outputs;
@@ -159,6 +161,7 @@ void view_update_config(struct server *server, const struct config *previous);
 void view_finish(struct server *server);
 void view_schedule_layout(struct server *server);
 void view_restore_focus(struct server *server);
+bool view_activate_pending(struct server *server);
 void view_focus_monitor(struct server *server, bool next);
 struct wlr_output *view_placement_output(struct server *server);
 void view_add_popup(struct server *server, struct wlr_xdg_popup *xdg, struct wlr_scene_tree *parent);

@@ -480,7 +480,7 @@ static bool parse_trigger(struct binding *binding, const char *chord) {
 static bool parse_action(struct binding *binding, const char *name) {
 	static const struct { const char *name; enum binding_action action; } actions[] = {
 		{"none", BIND_NONE}, {"terminal", BIND_TERMINAL}, {"launcher", BIND_LAUNCHER},
-		{"focus-next", BIND_FOCUS_NEXT}, {"close", BIND_CLOSE}, {"cycle-layout", BIND_LAYOUT},
+		{"window-overview", BIND_WINDOW_OVERVIEW}, {"focus-next", BIND_FOCUS_NEXT}, {"close", BIND_CLOSE}, {"cycle-layout", BIND_LAYOUT},
 		{"toggle-floating", BIND_FLOAT}, {"fullscreen", BIND_FULLSCREEN}, {"maximize", BIND_MAXIMIZE},
 		{"scratchpad", BIND_SCRATCHPAD}, {"store-scratchpad", BIND_STORE_SCRATCHPAD},
 		{"quit", BIND_QUIT}, {"reload", BIND_RELOAD}, {"drag", BIND_DRAG}, {"drag-resize", BIND_DRAG_RESIZE},
@@ -593,6 +593,8 @@ static void default_bindings(struct config *config) {
 		set_binding(config, (struct binding){.modifiers = WLR_MODIFIER_LOGO | keys[i].extra,
 			.trigger = keys[i].trigger, .action = keys[i].action});
 	}
+	set_binding(config, (struct binding){.modifiers = WLR_MODIFIER_ALT,
+		.trigger = XKB_KEY_Tab, .action = BIND_WINDOW_OVERVIEW});
 	for (int i = 0; i < WORKSPACE_COUNT; ++i) {
 		set_binding(config, (struct binding){.modifiers = WLR_MODIFIER_LOGO,
 			.trigger = XKB_KEY_1 + i, .action = BIND_WORKSPACE, .x = i});

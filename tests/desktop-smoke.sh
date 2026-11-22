@@ -230,6 +230,18 @@ xdotool key Return
 wait_log "$log/typed" '^focus returned$'
 echo 'PASS: Rofi receives keyboard focus, launches an application, and restores focus'
 
+# Select the existing terminal from an otherwise empty workspace.
+enters=$(grep -Ec "$enter" "$log/foot.log")
+xdotool key super+1
+rofi_layers=$(grep -c 'New layer surface rofi' "$log/wm.log")
+xdotool key alt+Tab
+wait_log "$log/wm.log" 'New layer surface rofi' "$((rofi_layers + 1))"
+sleep 0.2
+xdotool type --clearmodifiers 'Desktop smoke test'
+xdotool key Return
+wait_log "$log/foot.log" "$enter" "$((enters + 1))"
+echo 'PASS: Alt+Tab finds a hidden window and activates its workspace'
+
 mako >"$log/mako.log" 2>&1 &
 pids+=("$!")
 for ((i=0; i<90; ++i)); do

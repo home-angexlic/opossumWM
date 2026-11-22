@@ -126,6 +126,11 @@ static bool execute_binding(struct server *server, const struct binding *binding
 	case BIND_EXEC: server_shell(binding->command); break;
 	case BIND_TERMINAL: desktop_terminal(false); break;
 	case BIND_LAUNCHER: desktop_launcher(false); break;
+	case BIND_WINDOW_OVERVIEW:
+		if (server->focused_layer == NULL) {
+			desktop_window_overview();
+		}
+		break;
 	case BIND_KEYBOARD_NEXT: cycle_keyboard_layout(server); break;
 	case BIND_FOCUS_NEXT: view_focus_next(server); break;
 	case BIND_CLOSE: view_close_focused(server); break;
@@ -187,6 +192,9 @@ static bool run_binding(struct input_keyboard *keyboard, uint32_t code) {
 		binding = base_key_binding(keyboard, code, 0, modifiers);
 	}
 	if (binding == NULL || binding->action == BIND_NONE) {
+		return false;
+	}
+	if (binding->action == BIND_WINDOW_OVERVIEW && server->focused_layer != NULL) {
 		return false;
 	}
 	/* Mark the press before an action can send a keyboard enter event. */

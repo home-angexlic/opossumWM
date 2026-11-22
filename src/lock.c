@@ -178,6 +178,7 @@ static void handle_lock(struct wl_listener *listener, void *data) {
 	view_end_drag(server, false);
 	view_focus(server, NULL);
 	server->focused_layer = NULL;
+	server->pending_activation = NULL;
 	input_reset_focus(server);
 	server->locked = true;
 	capture_stop_windows(server);

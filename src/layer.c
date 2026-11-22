@@ -186,7 +186,7 @@ static void focus_layer(struct server *server, struct layer_surface *layer) {
 	server->focused_layer = layer;
 	if (layer != NULL) {
 		input_focus_surface(server, layer->surface->surface);
-	} else {
+	} else if (!view_activate_pending(server)) {
 		view_restore_focus(server);
 	}
 }

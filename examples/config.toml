@@ -56,6 +56,7 @@
 [keys]
 # "Super+Return" = "exec:kitty"
 # "Super+D" = "launcher"
+# "Alt+Tab" = "window-overview"
 
 [mouse]
 # "Super+left" = "drag"
