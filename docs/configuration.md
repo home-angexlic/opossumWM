@@ -118,7 +118,7 @@ style = "fade"
 duration_ms = 120
 ```
 
-Window opening, closing, and the scratchpad also accept `zoom`, `pop`, and `scale`. Zoom fades in while growing from 78% of the final size. Pop grows from 69% and overshoots before settling with the default easing. Scale starts at half size and uses the window's configured opacity while growing. Zoom and pop shrink and fade out when closing. Scale shrinks without fading. They scale around the center and work with the standard renderer. [Watch the recordings](opossumwm-2d-animations.gif)
+Window opening, closing, and the scratchpad also accept `zoom`, `pop`, and `scale`. Zoom fades in while growing from 78% of the final size. Pop grows from 69% and overshoots before settling with the default easing. Scale starts at half size and uses the window's configured opacity while growing. Zoom and pop shrink and fade out when closing. Scale shrinks without fading. They scale around the center and work with the standard renderer.
 
 ```toml
 [animations]
