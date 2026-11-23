@@ -95,3 +95,14 @@ xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
 ```
 
 The pointer test checks locked motion, scaled unlock cursor hints, and confinement-region changes. The installed-session test also checks that `--list-outputs` produces valid TOML and that regular and primary selections survive their original owners exiting. These nested tests do not replace FPS game and mixed-refresh testing on physical hardware.
+
+## File drag and drop
+
+With the nested test dependencies and GTK 3 Python bindings installed:
+
+```sh
+xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  tests/file-drag-smoke.sh ./build/opossumwm
+```
+
+This sends a real pointer drag between two independent GTK processes, transfers a file URI, and reads the ZIP contents at the destination. It uses an isolated Wayland display and temporary test files.

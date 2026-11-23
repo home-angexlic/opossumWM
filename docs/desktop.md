@@ -126,3 +126,9 @@ chooser_cmd=rofi -dmenu -p 'Share'
 Window sharing captures the selected window's contents and subsurfaces, including when another window covers it or it moves to another workspace. Other windows, separate popup surfaces, panels, and the pointer stay out of the capture. Closing the window or locking the session ends its stream.
 
 For portal testing in a nested session, use an isolated D-Bus session so the parent's launcher and portal instances keep their own display environment. See [testing](testing.md).
+
+## Dragging files between apps
+
+Drag files with the left mouse button from a file manager onto a compatible upload area in another app. Do not hold Super, which is reserved for moving windows. The compositor validates the initiating pointer press, routes the file offer to the drop target, and displays the drag icon. The receiving app controls accepted file types and upload limits.
+
+The regression test transfers a ZIP archive between two separate native Wayland GTK processes and verifies the receiving process can read its contents. Firefox, Discord/Vesktop, and XWayland combinations still need end-to-end checking on the user's desktop.
