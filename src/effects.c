@@ -33,7 +33,7 @@ struct ghost {
 	struct animation motion;
 	int x, y, dx, dy;
 	double target_scale;
-	bool fade;
+	bool fade, workspace;
 	size_t count, pixels;
 };
 
@@ -897,6 +897,7 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 		return;
 	}
 	ghost->output = output;
+	ghost->workspace = event == ANIM_WORKSPACE;
 	ghost->x = from.box.x;
 	ghost->y = from.box.y;
 	ghost->dx = dx;
@@ -904,6 +905,7 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 	ghost->target_scale = 1;
 	ghost->fade = animation_fades(settings->style);
 	double scale = settings->zoom_ratio > 0 && animation_window_scale(settings->style) != 1 ? settings->zoom_ratio : animation_window_scale(settings->style);
+	if (event == ANIM_WORKSPACE && scale > 1) { scale = 1; }
 	if (scale != 1) {
 		struct appearance target = appearance_scaled(from, scale);
 		ghost->dx += target.box.x - from.box.x;
@@ -981,6 +983,7 @@ bool effects_frame(struct server *server, struct wlr_output *output, uint64_t no
 			continue;
 		}
 		double progress = animation_progress(&ghost->motion, now);
+		if (ghost->workspace) { progress = fmax(0, fmin(1, progress)); }
 		if (ghost->motion.duration == 0) {
 			destroy_ghost(server, ghost);
 			continue;
