@@ -49,6 +49,11 @@ void animation_start(struct animation *animation, uint64_t now,
 		.stiffness = settings->stiffness,
 		.damping = settings->damping,
 	};
+	animation->opacity_custom = settings->opacity_custom;
+	animation->opacity_curve = settings->opacity_curve;
+	animation->initial_opacity = settings->initial_opacity;
+	animation->end_opacity = settings->end_opacity;
+	memcpy(animation->opacity_bezier, settings->opacity_bezier, sizeof(animation->opacity_bezier));
 	memcpy(animation->bezier, settings->bezier, sizeof(animation->bezier));
 }
 
@@ -159,6 +164,15 @@ double animation_progress(struct animation *animation, uint64_t now) {
 	}
 	double remaining = 1 - t;
 	return 1 - remaining * remaining * remaining;
+}
+
+double animation_opacity_progress(const struct animation *animation, uint64_t now) {
+	struct animation opacity = *animation;
+	if (opacity.opacity_custom) {
+		opacity.curve = opacity.opacity_curve;
+		memcpy(opacity.bezier, opacity.opacity_bezier, sizeof(opacity.bezier));
+	}
+	return animation_progress(&opacity, now);
 }
 
 float opacity_mix(float from, float to, double progress) {

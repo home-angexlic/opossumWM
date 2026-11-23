@@ -34,6 +34,10 @@ struct animation_settings {
 	enum animation_direction direction;
 	double stiffness, damping;
 	double bezier[4];
+	bool opacity_custom;
+	enum animation_curve opacity_curve;
+	double opacity_bezier[4];
+	double zoom_ratio, initial_opacity, end_opacity;
 };
 
 struct animation {
@@ -42,6 +46,10 @@ struct animation {
 	enum animation_curve curve;
 	double stiffness, damping;
 	double bezier[4];
+	bool opacity_custom;
+	enum animation_curve opacity_curve;
+	double opacity_bezier[4];
+	double zoom_ratio, initial_opacity, end_opacity;
 };
 
 struct appearance {
@@ -59,6 +67,7 @@ void animation_start(struct animation *animation, uint64_t now,
 void animation_offset(const struct animation_settings *settings, int auto_x, int auto_y,
 	int *dx, int *dy);
 double animation_window_scale(enum animation_style style);
+double animation_opacity_progress(const struct animation *animation, uint64_t now);
 bool animation_fades(enum animation_style style);
 struct appearance appearance_scaled(struct appearance appearance, double scale);
 double animation_progress(struct animation *animation, uint64_t now);

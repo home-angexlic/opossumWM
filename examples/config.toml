@@ -17,6 +17,13 @@ gaps_inner = 8
 gaps_outer = 8
 focus = "pointer"
 fullscreen_confine = true
+# gaps_inner_x = 8
+# gaps_inner_y = 8
+# gaps_outer_x = 8
+# gaps_outer_y = 8
+# cursor_theme = "Bibata-Modern-Ice"
+# cursor_size = 24
+# new_is_master = false
 # gaps_single = 4
 
 [theme]
@@ -33,12 +40,19 @@ active_opacity = 1.0
 inactive_opacity = 1.0
 shadows = true
 shadow_size = 14
+# shadow_offset_x = 0
+# shadow_offset_y = 4
+# shadow_only_floating = true
 shadow_color = "#00000080"
 # rounding = 10                # Requires opossumwm-fx
 
 [animations.window]
 style = "zoom"                # zoom, pop, scale, slide, fade, slide-fade, slide-zoom, expand
 duration_ms = 220
+# zoom_ratio = 0.78
+# initial_opacity = 0.18
+# end_opacity = 0.0
+# opacity_easing = [0.16, 1.0, 0.3, 1.0]
 easing = "ease-out"
 # easing = [0.16, 1.0, 0.3, 1.0]  # Cubic Bezier
 
@@ -79,3 +93,11 @@ distance = 112
 # scale = 1.0
 # x = 0
 # y = 0
+
+# [keyboard]
+# numlock = true
+
+# Media keys work by default. Override in [keys] if needed.
+# "XF86AudioRaiseVolume" = "exec:wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
+# "XF86AudioLowerVolume" = "exec:wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+# "XF86AudioMute" = "exec:wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"

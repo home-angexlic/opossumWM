@@ -19,7 +19,8 @@ struct effect_options {
 	bool decorations, shadows, blur, background_enabled;
 	bool launcher_open_custom, launcher_close_custom;
 	bool dialog_open_custom, dialog_close_custom;
-	int border_size, rounding, shadow_size;
+	int border_size, rounding, shadow_size, shadow_offset_x, shadow_offset_y;
+	bool shadow_only_floating;
 	enum border_gradient border_gradient;
 	float active_opacity, inactive_opacity, shadow_softness;
 	float blur_strength, blur_noise, blur_brightness, blur_saturation;

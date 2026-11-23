@@ -38,7 +38,7 @@ void layout_begin(struct layout *layout, struct wlr_box area, enum layout_kind k
 		.count = count,
 		.master_count = master_count < count ? master_count : count,
 		.split = split,
-		.inner_gap = inner_gap,
+		.inner_gap = inner_gap, .inner_gap_y = inner_gap,
 	};
 	if (kind == LAYOUT_MASTER) {
 		layout->stack = layout->remaining;
@@ -67,13 +67,13 @@ struct wlr_box layout_next(struct layout *layout) {
 	switch (layout->kind) {
 	case LAYOUT_MASTER:
 		if (index < layout->master_count) {
-			return take_row(area, layout->master_count - index, layout->inner_gap);
+			return take_row(area, layout->master_count - index, layout->inner_gap_y);
 		}
-		return take_row(&layout->stack, left, layout->inner_gap);
+		return take_row(&layout->stack, left, layout->inner_gap_y);
 	case LAYOUT_DWINDLE:
 		if (left > 1) {
 			return split_box(area, area->width >= area->height, index == 0 ? layout->split : SPLIT_HALF,
-				layout->inner_gap);
+				(area->width >= area->height) ? layout->inner_gap : layout->inner_gap_y);
 		}
 		return *area;
 	case LAYOUT_MONOCLE:

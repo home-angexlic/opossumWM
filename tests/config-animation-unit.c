@@ -51,5 +51,18 @@ int main(void) {
 	value = config_animation(&config, "game", "launcher", false, ANIM_OPEN);
 	assert(value.duration_ms == 0);
 	config_finish(&config);
+	load(&config,
+		"[general]\ngaps_inner_x=5\ngaps_inner_y=12\ngaps_outer_x=15\ngaps_outer_y=20\ncursor_size=32\ncursor_theme='Adwaita'\nnew_is_master=true\n"
+		"[keyboard]\nnumlock=true\n"
+		"[decoration]\nshadow_offset_x=3\nshadow_offset_y=7\nshadow_only_floating=false\n"
+		"[animations.window]\nzoom_ratio=0.6\ninitial_opacity=0.4\nend_opacity=0.1\nopacity_easing=[0.2,0.0,0.4,1.0]\n");
+	assert(config.gaps_inner_x == 5 && config.gaps_inner_y == 12 && config.cursor_size == 32);
+	assert(config.keyboard.numlock && config.new_is_master && config.effects.shadow_offset_y == 7);
+	value = config_animation(&config, "foot", "Terminal", false, ANIM_OPEN);
+	assert(value.zoom_ratio == 0.6 && value.initial_opacity == 0.4 && value.opacity_custom);
+	const struct binding *volume = config_binding(&config, false, 0,
+		xkb_keysym_from_name("XF86AudioRaiseVolume", XKB_KEYSYM_NO_FLAGS));
+	assert(volume != NULL && volume->action == BIND_EXEC && volume->command != NULL);
+	config_finish(&config);
 	return 0;
 }

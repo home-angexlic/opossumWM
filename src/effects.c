@@ -58,7 +58,7 @@ struct effect_options effects_default_options(void) {
 		.background_enabled = true,
 		.border_size = 2,
 		.rounding = 10,
-		.shadow_size = 14,
+		.shadow_size = 14, .shadow_only_floating = true,
 		.shadow_softness = 1,
 		.active_opacity = 1,
 		.inactive_opacity = 1,
@@ -80,7 +80,7 @@ struct effect_options effects_default_options(void) {
 			.curve = CURVE_EASE_OUT,
 			.style = STYLE_SLIDE,
 			.stiffness = 100,
-			.damping = 6,
+			.damping = 6, .initial_opacity = 0.18,
 		};
 	}
 	options.animations[ANIM_OPEN].style = STYLE_ZOOM;
@@ -552,7 +552,7 @@ void effects_window_update(struct server *server, struct window_style *style,
 	}
 	update_gradient(style, content, ramp, borders, life);
 	int shadow_size = options->shadow_size;
-	bool shadowed = framed && floating && options->shadows && shadow_size > 0 && options->shadow_color[3] > 0;
+	bool shadowed = framed && (floating || !options->shadow_only_floating) && options->shadows && shadow_size > 0 && options->shadow_color[3] > 0;
 #ifdef OPOSSUMWM_SCENEFX
 	int radius = corner_radius(options, geometry, framed);
 	if (bordered && style->border == NULL) {
@@ -590,7 +590,7 @@ void effects_window_update(struct server *server, struct window_style *style,
 	}
 	if (style->shadow != NULL) {
 		int spread = shadow_size + border_size;
-		wlr_scene_node_set_position(&style->shadow->node, -spread, -spread);
+		wlr_scene_node_set_position(&style->shadow->node, -spread + options->shadow_offset_x, -spread + options->shadow_offset_y);
 		wlr_scene_shadow_set_size(style->shadow, width + spread * 2, height + spread * 2);
 		wlr_scene_shadow_set_corner_radius(style->shadow, radius + border_size);
 		wlr_scene_shadow_set_blur_sigma(style->shadow, shadow_size * options->shadow_softness);
@@ -599,7 +599,7 @@ void effects_window_update(struct server *server, struct window_style *style,
 			options->shadow_color[0] * alpha, options->shadow_color[1] * alpha,
 			options->shadow_color[2] * alpha, alpha});
 		wlr_scene_shadow_set_clipped_region(style->shadow, (struct clipped_region){
-			.area = {shadow_size, shadow_size, width + 2 * border_size, height + 2 * border_size},
+			.area = {shadow_size - options->shadow_offset_x, shadow_size - options->shadow_offset_y, width + 2 * border_size, height + 2 * border_size},
 			.corners = corner_radii_all(radius + border_size),
 		});
 	}
@@ -661,7 +661,7 @@ void effects_window_update(struct server *server, struct window_style *style,
 			if (part->buffer != server->shadow_textures[i]) {
 				wlr_scene_buffer_set_buffer(part, server->shadow_textures[i]);
 			}
-			wlr_scene_node_set_position(&part->node, x - border_size, y - border_size);
+			wlr_scene_node_set_position(&part->node, x - border_size + options->shadow_offset_x, y - border_size + options->shadow_offset_y);
 			wlr_scene_buffer_set_dest_size(part, side_x == 0 ? width : shadow_size,
 				side_y == 0 ? height : shadow_size);
 			wlr_scene_buffer_set_opacity(part, options->shadow_color[3] * life);
@@ -903,7 +903,7 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 	ghost->dy = dy;
 	ghost->target_scale = 1;
 	ghost->fade = animation_fades(settings->style);
-	double scale = animation_window_scale(settings->style);
+	double scale = settings->zoom_ratio > 0 && animation_window_scale(settings->style) != 1 ? settings->zoom_ratio : animation_window_scale(settings->style);
 	if (scale != 1) {
 		struct appearance target = appearance_scaled(from, scale);
 		ghost->dx += target.box.x - from.box.x;
@@ -950,7 +950,7 @@ void effects_clear_snapshots(struct server *server, struct wlr_output *output) {
 }
 
 struct ghost_frame {
-	double progress, scale;
+	double progress, scale, opacity, end_opacity;
 	bool fade;
 };
 
@@ -960,7 +960,7 @@ static void animate_ghost_buffer(struct wlr_scene_buffer *buffer, int x, int y, 
 	struct ghost_part *part = buffer->node.data;
 	struct ghost_frame *frame = data;
 	if (frame->fade) {
-		wlr_scene_buffer_set_opacity(buffer, opacity_mix(part->opacity, 0, frame->progress));
+		wlr_scene_buffer_set_opacity(buffer, opacity_mix(part->opacity, frame->end_opacity, frame->opacity));
 	}
 	if (frame->scale != 1 && part->width > 0 && part->height > 0) {
 		wlr_scene_node_set_position(&buffer->node, (int)lround(part->x * frame->scale),
@@ -988,7 +988,13 @@ bool effects_frame(struct server *server, struct wlr_output *output, uint64_t no
 		wlr_scene_node_set_position(&ghost->tree->node,
 			ghost->x + (int)lround(ghost->dx * progress),
 			ghost->y + (int)lround(ghost->dy * progress));
-		struct ghost_frame frame = {progress, fmax(0.01, 1 + (ghost->target_scale - 1) * progress), ghost->fade};
+		struct ghost_frame frame = {
+			.progress = progress,
+			.scale = fmax(0.01, 1 + (ghost->target_scale - 1) * progress),
+			.fade = ghost->fade,
+			.opacity = animation_opacity_progress(&ghost->motion, now),
+			.end_opacity = ghost->motion.end_opacity,
+		};
 		wlr_scene_node_for_each_buffer(&ghost->tree->node, animate_ghost_buffer, &frame);
 		more = true;
 	}

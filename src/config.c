@@ -264,12 +264,15 @@ static bool read_gradient(toml_datum_t table, struct effect_options *effects) {
 static bool read_decoration(toml_datum_t table, struct effect_options *effects) {
 	return check_table(table, "decoration", "enabled rounding border_size active_border inactive_border "
 		"gradient active_border_end inactive_border_end "
-		"active_opacity inactive_opacity shadows shadow_color shadow_size shadow_softness") &&
+		"active_opacity inactive_opacity shadows shadow_color shadow_size shadow_softness shadow_offset_x shadow_offset_y shadow_only_floating") &&
 		read_gradient(table, effects) &&
 		read_bool(table, "enabled", &effects->decorations) &&
 		read_bool(table, "shadows", &effects->shadows) &&
 		read_int(table, "rounding", &effects->rounding, 0, 64) &&
 		read_int(table, "border_size", &effects->border_size, 0, 20) &&
+		read_bool(table, "shadow_only_floating", &effects->shadow_only_floating) &&
+		read_int(table, "shadow_offset_x", &effects->shadow_offset_x, -128, 128) &&
+		read_int(table, "shadow_offset_y", &effects->shadow_offset_y, -128, 128) &&
 		read_int(table, "shadow_size", &effects->shadow_size, 0, 64) &&
 		read_float(table, "shadow_softness", &effects->shadow_softness, 0.25f, 2) &&
 		read_float(table, "active_opacity", &effects->active_opacity, 0, 1) &&
@@ -293,7 +296,7 @@ static bool read_blur(toml_datum_t table, struct effect_options *effects) {
 }
 
 static bool read_general(toml_datum_t table, struct config *config) {
-	if (!check_table(table, "general", "layout gaps_inner gaps_outer gaps_single focus master_count client_titlebars fullscreen_confine") ||
+	if (!check_table(table, "general", "layout gaps_inner gaps_outer gaps_single gaps_inner_x gaps_inner_y gaps_outer_x gaps_outer_y cursor_theme cursor_size new_is_master focus master_count client_titlebars fullscreen_confine") ||
 			!read_bool(table, "client_titlebars", &config->client_titlebars) ||
 			!read_bool(table, "fullscreen_confine", &config->fullscreen_confine) ||
 			!read_int(table, "gaps_inner", &config->gaps_inner, 0, 256) ||
@@ -302,6 +305,14 @@ static bool read_general(toml_datum_t table, struct config *config) {
 			!read_int(table, "master_count", &config->master_count, 0, MASTER_COUNT_MAX)) {
 		return false;
 	}
+	if (!read_int(table, "gaps_inner_x", &config->gaps_inner_x, 0, 256) ||
+		!read_int(table, "gaps_inner_y", &config->gaps_inner_y, 0, 256) ||
+		!read_int(table, "gaps_outer_x", &config->gaps_outer_x, 0, 256) ||
+		!read_int(table, "gaps_outer_y", &config->gaps_outer_y, 0, 256) ||
+		!read_int(table, "cursor_size", &config->cursor_size, 8, 128) ||
+		!read_bool(table, "new_is_master", &config->new_is_master)) { return false; }
+	toml_datum_t cursor = toml_get(table, "cursor_theme");
+	if (cursor.type != TOML_UNKNOWN && !read_string(cursor, "cursor_theme", &config->cursor_theme)) { return false; }
 	toml_datum_t value = toml_get(table, "layout");
 	if (value.type != TOML_UNKNOWN) {
 		enum layout_kind layout;
@@ -346,19 +357,7 @@ static bool read_workspaces(toml_datum_t table, struct config *config) {
 	return true;
 }
 
-static bool read_animation_options(toml_datum_t table, struct animation_settings *settings,
-		bool *enabled, bool *duration_set, double *speed) {
-	int duration = (int)settings->duration_ms;
-	if (!read_bool(table, "enabled", enabled) ||
-			!read_int(table, "duration_ms", &duration, 0, 2000) ||
-			!read_number(table, "speed", speed, 0.25, 4) ||
-			!read_number(table, "stiffness", &settings->stiffness, 1, 900) ||
-			!read_number(table, "damping", &settings->damping, 1, 30)) {
-		return false;
-	}
-	settings->duration_ms = (unsigned int)duration;
-	*duration_set = toml_get(table, "duration_ms").type != TOML_UNKNOWN;
-	toml_datum_t easing = toml_get(table, "easing");
+static bool read_curve(toml_datum_t easing, struct animation_settings *settings) {
 	if (easing.type == TOML_UNKNOWN) { return true; }
 	if (easing.type == TOML_ARRAY && easing.u.arr.size == 4) {
 		for (int i = 0; i < 4; ++i) {
@@ -378,12 +377,40 @@ static bool read_animation_options(toml_datum_t table, struct animation_settings
 		invalid(easing, "easing", "expected ease-out, linear, spring, bounce, or [x1, y1, x2, y2]");
 }
 
+static bool read_animation_options(toml_datum_t table, struct animation_settings *settings,
+		bool *enabled, bool *duration_set, double *speed) {
+	int duration = (int)settings->duration_ms;
+	if (!read_bool(table, "enabled", enabled) ||
+			!read_int(table, "duration_ms", &duration, 0, 2000) ||
+			!read_number(table, "speed", speed, 0.25, 4) ||
+			!read_number(table, "stiffness", &settings->stiffness, 1, 900) ||
+			!read_number(table, "damping", &settings->damping, 1, 30) ||
+			!read_number(table, "zoom_ratio", &settings->zoom_ratio, 0.05, 1.5) ||
+			!read_number(table, "initial_opacity", &settings->initial_opacity, 0, 1) ||
+			!read_number(table, "end_opacity", &settings->end_opacity, 0, 1)) {
+		return false;
+	}
+	settings->duration_ms = (unsigned int)duration;
+	*duration_set = toml_get(table, "duration_ms").type != TOML_UNKNOWN;
+	if (!read_curve(toml_get(table, "easing"), settings)) { return false; }
+	toml_datum_t opacity = toml_get(table, "opacity_easing");
+	if (opacity.type != TOML_UNKNOWN) {
+		struct animation_settings separate = *settings;
+		if (!read_curve(opacity, &separate)) { return false; }
+		settings->opacity_custom = true;
+		settings->opacity_curve = separate.curve;
+		memcpy(settings->opacity_bezier, separate.bezier, sizeof(separate.bezier));
+	}
+	return true;
+}
+
+
 static bool read_animation_event(toml_datum_t value, const char *name,
 		struct animation_settings *settings, bool can_slide, bool can_scale, bool *enabled, double *speed) {
 	toml_datum_t style = value;
 	if (value.type == TOML_TABLE) {
-		const char *fields = can_slide ? "enabled duration_ms speed easing stiffness damping style direction distance" :
-			"enabled duration_ms speed easing stiffness damping";
+		const char *fields = can_slide ? "enabled duration_ms speed easing stiffness damping opacity_easing zoom_ratio initial_opacity end_opacity style direction distance" :
+			"enabled duration_ms speed easing stiffness damping opacity_easing zoom_ratio initial_opacity end_opacity";
 		bool duration_set, event_enabled = *enabled;
 		if (!check_table(value, name, fields) ||
 				!read_animation_options(value, settings, &event_enabled, &duration_set, speed) ||
@@ -425,7 +452,7 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 	bool enabled = true, duration_set;
 	double speed = 1;
 	struct animation_settings base = effects->animations[ANIM_OPEN];
-	if (!check_table(table, "animations", "enabled duration_ms speed easing stiffness damping "
+	if (!check_table(table, "animations", "enabled duration_ms speed easing stiffness damping opacity_easing zoom_ratio initial_opacity end_opacity "
 			"window window_open window_close window_move window_resize workspace fullscreen maximize floating focus scratchpad "
 			"launcher_open launcher_close dialog_open dialog_close") ||
 			!read_animation_options(table, &base, &enabled, &duration_set, &speed)) {
@@ -443,6 +470,13 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 		}
 		if (toml_get(table, "stiffness").type != TOML_UNKNOWN) { event->stiffness = base.stiffness; }
 		if (toml_get(table, "damping").type != TOML_UNKNOWN) { event->damping = base.damping; }
+		if (toml_get(table, "zoom_ratio").type != TOML_UNKNOWN) { event->zoom_ratio = base.zoom_ratio; }
+		if (toml_get(table, "initial_opacity").type != TOML_UNKNOWN) { event->initial_opacity = base.initial_opacity; }
+		if (toml_get(table, "end_opacity").type != TOML_UNKNOWN) { event->end_opacity = base.end_opacity; }
+		if (toml_get(table, "opacity_easing").type != TOML_UNKNOWN) {
+			event->opacity_custom = base.opacity_custom; event->opacity_curve = base.opacity_curve;
+			memcpy(event->opacity_bezier, base.opacity_bezier, sizeof(event->opacity_bezier));
+		}
 		bool can_slide = i == ANIM_OPEN || i == ANIM_CLOSE || i == ANIM_WORKSPACE || i == ANIM_SCRATCHPAD;
 		bool event_enabled = true;
 		double event_speed = speed;
@@ -661,6 +695,12 @@ static bool read_bindings(toml_datum_t table, struct config *config, bool mouse)
 }
 
 static void default_bindings(struct config *config) {
+	const char *media_keys[] = {"XF86AudioRaiseVolume", "XF86AudioLowerVolume", "XF86AudioMute"};
+	const char *media_commands[] = {"wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"};
+	for (size_t i = 0; i < 3; ++i) {
+		set_binding(config, (struct binding){.trigger = xkb_keysym_from_name(media_keys[i], XKB_KEYSYM_NO_FLAGS),
+			.action = BIND_EXEC, .command = strdup(media_commands[i])});
+	}
 	static const struct { uint32_t trigger, extra; enum binding_action action; } keys[] = {
 		{XKB_KEY_Return, 0, BIND_TERMINAL}, {XKB_KEY_d, 0, BIND_LAUNCHER},
 		{XKB_KEY_Return, WLR_MODIFIER_SHIFT, BIND_PROMOTE},
@@ -749,7 +789,7 @@ static bool read_rule(toml_datum_t table, struct window_rule *rule, const struct
 	}
 	toml_datum_t animations = toml_get(table, "animations");
 	if (animations.type != TOML_UNKNOWN) {
-		if (!check_table(animations, "rules.animations", "enabled duration_ms speed easing stiffness damping "
+		if (!check_table(animations, "rules.animations", "enabled duration_ms speed easing stiffness damping opacity_easing zoom_ratio initial_opacity end_opacity "
 				"window window_open window_close window_move window_resize fullscreen maximize floating focus scratchpad dialog_open dialog_close")) {
 			return false;
 		}
@@ -764,7 +804,7 @@ static bool read_rule(toml_datum_t table, struct window_rule *rule, const struct
 			[ANIM_DIALOG_OPEN] = "dialog_open", [ANIM_DIALOG_CLOSE] = "dialog_close",
 		};
 		bool all = false;
-		static const char *const common[] = {"enabled", "duration_ms", "speed", "easing", "stiffness", "damping"};
+		static const char *const common[] = {"enabled", "duration_ms", "speed", "easing", "stiffness", "damping", "zoom_ratio", "initial_opacity", "end_opacity", "opacity_easing"};
 		for (size_t i = 0; i < sizeof(common) / sizeof(common[0]); ++i) {
 			all |= toml_get(animations, common[i]).type != TOML_UNKNOWN;
 		}
@@ -1125,8 +1165,9 @@ static bool read_includes(const char *path, toml_datum_t array, toml_result_t *c
 }
 
 static bool read_keyboard(toml_datum_t table, struct keyboard_options *keyboard) {
-	if (!check_table(table, "keyboard", "layout variant options repeat_rate repeat_delay") ||
+	if (!check_table(table, "keyboard", "layout variant options repeat_rate repeat_delay numlock") ||
 			!read_int(table, "repeat_rate", &keyboard->repeat_rate, 0, 100) ||
+			!read_bool(table, "numlock", &keyboard->numlock) ||
 			!read_int(table, "repeat_delay", &keyboard->repeat_delay, 0, 5000)) {
 		return false;
 	}
@@ -1231,6 +1272,7 @@ static bool read_config(toml_datum_t root, struct config *config) {
 
 bool config_load(struct config *config, const char *path, bool allow_missing) {
 	*config = (struct config){
+		.cursor_size = 24, .gaps_inner_x = -1, .gaps_inner_y = -1, .gaps_outer_x = -1, .gaps_outer_y = -1,
 		.gaps_inner = 8, .gaps_outer = 8, .gaps_single = -1, .effects = effects_default_options(),
 		.fullscreen_confine = true, .focus_follows_mouse = true, .master_count = 1,
 		.keyboard = {.repeat_rate = 25, .repeat_delay = 600},
@@ -1305,6 +1347,7 @@ void config_apply_overrides(struct config *config, const struct effect_overrides
 }
 
 void config_finish(struct config *config) {
+	free(config->cursor_theme);
 	free(config->desktop.terminal); free(config->desktop.launcher); free(config->desktop.bar);
 	free(config->desktop.notifications); free(config->desktop.startup);
 	xkb_keymap_unref(config->keyboard.keymap);
