@@ -270,3 +270,20 @@ accel_speed = 0.0
 ```
 
 Profiles are `default`, `flat`, and `adaptive`. Speed ranges from -1 to 1. Unspecified settings use the device driver's defaults, including after a config entry is removed and reloaded. These settings apply to supported libinput mice. Touchpads keep their separate settings. Relative-pointer clients receive both accelerated and raw deltas, so games can choose raw input independently. Pointer lock freezes the compositor cursor while preserving relative motion. Confinement updates and unlock cursor hints respect surface scaling. Hold Super to leave capture. Physical GPU performance, mixed-refresh timing, and FPS game behavior still need testing on real hardware.
+
+## Desktop applications
+
+Choose desktop components in the same `config.toml` as your window manager settings:
+
+```toml
+[desktop]
+terminal = "kitty"
+launcher = "fuzzel"
+bar = "waybar"
+notifications = "swaync"
+startup = "swaybg -i ~/Pictures/wallpaper.png"
+```
+
+Commands support arguments and shell quoting. Use an empty string to disable a component. Omit `bar` to keep the default Waybar startup with its workspace configuration. Omitted settings retain the default apps. Install replacement applications before selecting them.
+
+Super+Enter, Super+D, and the command-line terminal and launcher helpers use these choices. Reload with Super+Shift+R for terminal and launcher changes. Log out and back in for bar, notification daemon, and startup changes. Each startup command runs once per desktop session. An existing executable custom autostart script still takes precedence over the standard bar and notification startup.

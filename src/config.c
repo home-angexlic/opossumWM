@@ -1185,8 +1185,24 @@ static bool compile_keymap(struct keyboard_options *keyboard) {
 	return true;
 }
 
+static bool read_desktop(toml_datum_t table, struct desktop_options *desktop) {
+	if (!check_table(table, "desktop", "terminal launcher bar notifications startup")) { return false; }
+	const char *names[] = {"terminal", "launcher", "bar", "notifications", "startup"};
+	char **values[] = {&desktop->terminal, &desktop->launcher, &desktop->bar, &desktop->notifications, &desktop->startup};
+	for (size_t i = 0; i < 5; ++i) {
+		toml_datum_t value = toml_get(table, names[i]);
+		if (value.type == TOML_UNKNOWN) { continue; }
+		if (value.type != TOML_STRING || strlen(value.u.s) != (size_t)value.u.str.len) {
+			return invalid(value, names[i], "expected a command string");
+		}
+		*values[i] = strdup(value.u.s);
+		if (*values[i] == NULL) { return invalid(value, names[i], "out of memory"); }
+	}
+	return true;
+}
+
 static bool read_config(toml_datum_t root, struct config *config) {
-	if (!check_table(root, "root", "include general workspaces theme decoration blur animations keys mouse keyboard touchpad pointer rules outputs")) {
+	if (!check_table(root, "root", "include desktop general workspaces theme decoration blur animations keys mouse keyboard touchpad pointer rules outputs")) {
 		return false;
 	}
 	/* A preset supplies defaults. Explicit decoration and effect settings win. */
@@ -1197,7 +1213,8 @@ static bool read_config(toml_datum_t root, struct config *config) {
 	toml_datum_t keyboard = toml_get(root, "keyboard"), touchpad = toml_get(root, "touchpad");
 	toml_datum_t pointer = toml_get(root, "pointer");
 	toml_datum_t rules = toml_get(root, "rules"), outputs = toml_get(root, "outputs");
-	return (general.type == TOML_UNKNOWN || read_general(general, config)) &&
+	return (toml_get(root, "desktop").type == TOML_UNKNOWN || read_desktop(toml_get(root, "desktop"), &config->desktop)) &&
+		(general.type == TOML_UNKNOWN || read_general(general, config)) &&
 		(workspaces.type == TOML_UNKNOWN || read_workspaces(workspaces, config)) &&
 		(theme.type == TOML_UNKNOWN || read_theme(theme, &config->effects)) &&
 		(decoration.type == TOML_UNKNOWN || read_decoration(decoration, &config->effects)) &&
@@ -1288,6 +1305,8 @@ void config_apply_overrides(struct config *config, const struct effect_overrides
 }
 
 void config_finish(struct config *config) {
+	free(config->desktop.terminal); free(config->desktop.launcher); free(config->desktop.bar);
+	free(config->desktop.notifications); free(config->desktop.startup);
 	xkb_keymap_unref(config->keyboard.keymap);
 	free(config->keyboard.layout);
 	free(config->keyboard.variant);

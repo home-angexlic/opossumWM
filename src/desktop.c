@@ -56,24 +56,29 @@ static char *terminal_command(void) {
 	return name != NULL && *name != '\0' ? name : "foot";
 }
 
-bool desktop_terminal(bool replace) {
-	char *terminal = terminal_command();
-	if (!command_available(terminal)) {
-		wlr_log(WLR_ERROR, "Terminal %s is missing. Install Foot or set OPOSSUMWM_TERMINAL.", terminal);
-		return false;
+static bool desktop_command(const struct config *config, bool launcher, bool replace) {
+	struct config loaded;
+	bool owned = config == NULL;
+	if (owned) {
+		char *path = config_user_path("opossumwm/config.toml");
+		bool ok = config_load(&loaded, path, true);
+		free(path);
+		if (!ok) { return false; }
+		config = &loaded;
 	}
-	char *const command[] = {terminal, NULL};
-	return start_client(command, replace);
+	const char *command = launcher ? config->desktop.launcher : config->desktop.terminal;
+	if (command == NULL) { command = launcher ? "rofi -show drun" : terminal_command(); }
+	bool ok = true;
+	if (*command != '\0') {
+		char *const argv[] = {"/bin/sh", "-c", (char *)command, NULL};
+		ok = start_client(argv, replace);
+	}
+	if (owned) { config_finish(&loaded); }
+	return ok;
 }
 
-bool desktop_launcher(bool replace) {
-	if (!command_available("rofi")) {
-		wlr_log(WLR_ERROR, "The application launcher is missing. Install rofi.");
-		return false;
-	}
-	char *const rofi[] = {"rofi", "-show", "drun", NULL};
-	return start_client(rofi, replace);
-}
+bool desktop_terminal(const struct config *config, bool replace) { return desktop_command(config, false, replace); }
+bool desktop_launcher(const struct config *config, bool replace) { return desktop_command(config, true, replace); }
 
 bool desktop_has_xwayland(void) {
 #ifdef WLR_HAS_XWAYLAND
@@ -94,7 +99,12 @@ bool desktop_on_vt(void) {
 	return false;
 }
 
-bool desktop_start(bool nested) {
+bool desktop_start(const struct config *config, bool nested) {
+	const char *names[] = {"OPOSSUMWM_DESKTOP_BAR", "OPOSSUMWM_DESKTOP_NOTIFICATIONS", "OPOSSUMWM_DESKTOP_STARTUP"};
+	const char *values[] = {config->desktop.bar, config->desktop.notifications, config->desktop.startup};
+	for (size_t i = 0; i < 3; ++i) {
+		if (values[i] != NULL) { setenv(names[i], values[i], 1); } else { unsetenv(names[i]); }
+	}
 	char *const argv[] = {OPOSSUMWM_DESKTOP_DIR "/autostart", nested ? "--nested" : "--direct", NULL};
 	if (!executable(argv[0])) {
 		wlr_log(WLR_ERROR, "Desktop startup files are missing. Install opossumWM or use --startup for a custom session.");
