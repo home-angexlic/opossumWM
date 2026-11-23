@@ -1,14 +1,12 @@
 # opossumWM
 
-A lightweight, configurable Wayland tiling compositor for Arch Linux. It gives each monitor its own workspaces and lets you change layouts, colors, animations, and shortcuts in TOML.
+A lightweight, configurable Wayland compositor for Arch Linux. Configure tiling, monitors, colors, animations, and shortcuts in TOML.
 
-[Source branch](https://github.com/home-angexlic/opossumWM/tree/release/opossumwm-0.1.0) · [Install](#install-on-arch-linux) · [Shortcuts](#shortcuts) · [Configure](#configure) · [Desktop setup](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md) · [Performance](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/performance.md)
+[Source branch](https://github.com/home-angexlic/opossumWM/tree/release/opossumwm-0.1.0) · [Install](#install) · [Features](#features) · [Shortcuts](#shortcuts) · [Configuration](#configuration) · [Documentation](#documentation)
 
-![opossumWM desktop with tiled terminal windows and a Waybar panel](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/opossumwm-0.7-desktop.png)
+## Install
 
-## Install on Arch Linux
-
-The package targets **Arch Linux on x86_64** and uses wlroots 0.20.2 or a newer 0.20.x version. Run `makepkg` as your regular user. It uses Pacman to install missing dependencies and the finished package. [Arch package recipe](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/packaging/arch/PKGBUILD)
+The package targets **Arch Linux x86_64** and wlroots 0.20.2 or newer in the 0.20 series. Build and install from the release branch:
 
 ```sh
 sudo pacman -Syu --needed git base-devel
@@ -17,13 +15,13 @@ cd opossumWM/packaging/arch
 makepkg -si
 ```
 
-Choose **opossumWM** at your login screen, or run `opossumwm-session` from a local text console. To try it in a window on an existing Wayland desktop, run:
+Choose **opossumWM** in your login manager, or start `opossumwm-session` from a local text console. To try it in a window inside an existing Wayland session:
 
 ```sh
 opossumwm --nested --desktop
 ```
 
-Press **Super+Shift+Escape** to exit, or press **Ctrl+C** in the host terminal if the parent desktop intercepts the shortcut. Run `opossumwm --doctor` to check your setup. [Desktop setup](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md) · [TTY and nested testing](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/testing.md)
+Run `opossumwm --doctor` to check your setup. Press **Super+Shift+Escape** to exit.
 
 <details>
 <summary>Update an existing installation</summary>
@@ -94,7 +92,7 @@ Super is the Windows key on most keyboards. Workspaces use the number row. In mo
 
 </details>
 
-## Configure
+## Configuration
 
 The first launch creates `~/.config/opossumwm/config.toml` or the equivalent under `$XDG_CONFIG_HOME`. Edit the existing sections and press **Super+Shift+R** to reload. Use `opossumwm --check-config` to validate your settings. [Configuration reference](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/configuration.md) · [Example TOML](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/examples/config.toml)
 
@@ -127,6 +125,14 @@ Use `WLR_RENDERER=pixman` if renderer initialization fails. To build `opossumwm-
 
 </details>
 
-[Architecture](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/architecture.md) · [Testing](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/testing.md) · [Performance measurements](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/performance.md) · [Roadmap](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/roadmap.md)
+## Documentation
 
-[MIT license](LICENSE) · Based on the [wlroots TinyWL example](https://gitlab.freedesktop.org/wlroots/wlroots/-/tree/0.20.2/tinywl).
+- [Configuration reference](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/configuration.md)
+- [Desktop setup, portals, and screen sharing](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md)
+- [Build and test guide](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/testing.md)
+- [Architecture](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/architecture.md)
+- [Performance notes](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/performance.md)
+- [Roadmap](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/roadmap.md)
+- [Arch package recipe](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/packaging/arch/PKGBUILD)
+
+Licensed under [MIT](LICENSE). The compositor is based on the [wlroots TinyWL example](https://gitlab.freedesktop.org/wlroots/wlroots/-/tree/0.20.2/tinywl).
