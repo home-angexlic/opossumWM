@@ -1,10 +1,8 @@
 # opossumWM
 
-[Current source and Arch package](https://github.com/home-angexlic/opossumWM/tree/release/opossumwm-0.1.0)
-
 A lightweight, configurable Wayland tiling compositor for Arch Linux. It gives each monitor its own workspaces and lets you change layouts, colors, animations, and shortcuts in TOML.
 
-[Install](#install-on-arch-linux) · [Shortcuts](#shortcuts) · [Configure](#configure) · [Desktop setup](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md) · [Performance](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/performance.md)
+[Source branch](https://github.com/home-angexlic/opossumWM/tree/release/opossumwm-0.1.0) · [Install](#install-on-arch-linux) · [Shortcuts](#shortcuts) · [Configure](#configure) · [Desktop setup](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md) · [Performance](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/performance.md)
 
 ![opossumWM desktop with tiled terminal windows and a Waybar panel](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/opossumwm-0.7-desktop.png)
 
@@ -43,9 +41,9 @@ makepkg -si
 ## Features
 
 - **Tiling and window controls.** Dwindle, master-stack, and monocle layouts with adjustable gaps and master count. Drag tiles, float windows, or tuck one away in the scratchpad.
-- **Independent monitors.** Nine workspaces per monitor with remembered layout and focus. Configure each connector’s resolution, refresh rate, position, scale, and rotation.
-- **Editable appearance.** Set background and border colors, gradients, shadows, opacity, and animation timing directly. The optional `opossumwm-fx` build adds GPU rounding and blur through SceneFX.
-- **Desktop integration.** Foot, Waybar, Rofi, Mako, and a PolicyKit agent for direct sessions. Optional XWayland supports X11 applications. Monitor and window sharing use PipeWire and `xdg-desktop-portal-wlr` 0.9.0 or newer. [Desktop setup](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md)
+- **Independent monitors.** Nine workspaces per monitor with remembered layout and focus. Configure each connector’s resolution, refresh rate, position, scale, and rotation. Discover connected monitors with `opossumwm --list-outputs`.
+- **Editable appearance.** Set background and border colors, gradients, shadows, opacity, and animation timing directly. Choose window and workspace effects, per-app animation rules, dialog effects, and cubic Bézier easing. The optional `opossumwm-fx` build adds GPU rounding and blur through SceneFX.
+- **Desktop integration.** Foot, Waybar, Rofi, Mako, clipboard persistence, and a PolicyKit agent for direct sessions. Optional XWayland supports X11 applications. Monitor and window sharing use PipeWire and `xdg-desktop-portal-wlr` 0.9.0 or newer. [Desktop setup](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md)
 
 ## Shortcuts
 
