@@ -31,6 +31,7 @@
 #include <wlr/util/log.h>
 #include <xkbcommon/xkbcommon.h>
 #include "desktop.h"
+#include "scene.h"
 #include "output.h"
 
 struct input_keyboard {
@@ -567,6 +568,9 @@ static void route_pointer(struct server *server, uint32_t time, bool moved) {
 		return;
 	}
 	double x = server->cursor->x, y = server->cursor->y;
+	if (server->drag_icon != NULL) {
+		wlr_scene_node_set_position(&server->drag_icon->node, (int)floor(x), (int)floor(y));
+	}
 	if (server->pointer_grab && !wlr_seat_pointer_has_grab(server->seat)) {
 		struct wlr_surface *grabbed = server->seat->pointer_state.focused_surface;
 		if (grabbed != NULL && grabbed->mapped && lock_allows_surface(server, grabbed)) {
@@ -813,6 +817,36 @@ static void handle_request_cursor(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void handle_drag_icon_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct server *server = wl_container_of(listener, server, drag_icon_destroy);
+	wl_list_remove(&server->drag_icon_destroy.link);
+	server->drag_icon = NULL;
+}
+
+static void handle_request_start_drag(struct wl_listener *listener, void *data) {
+	struct server *server = wl_container_of(listener, server, request_start_drag);
+	struct wlr_seat_request_start_drag_event *event = data;
+	if (!server->locked && server->drag_view == NULL && server->split_drag_output == NULL &&
+			wlr_seat_validate_pointer_grab_serial(server->seat, event->origin, event->serial)) {
+		/* The data-device grab must route motion to drop targets instead of retaining
+		 * the file manager's implicit pointer grab. */
+		server->pointer_grab = false;
+		server->pointer_view = NULL;
+		if (server->drag_icon != NULL) { wlr_scene_node_destroy(&server->drag_icon->node); }
+		if (event->drag->icon != NULL) {
+			server->drag_icon = wlr_scene_drag_icon_create(server->shell_layers[3], event->drag->icon);
+			if (server->drag_icon != NULL) {
+				listen_for(&server->drag_icon->node.events.destroy, &server->drag_icon_destroy, handle_drag_icon_destroy);
+				wlr_scene_node_set_position(&server->drag_icon->node, (int)floor(server->cursor->x), (int)floor(server->cursor->y));
+			}
+		}
+		wlr_seat_start_pointer_drag(server->seat, event->drag, event->serial);
+	} else if (event->drag->source != NULL) {
+		wlr_data_source_destroy(event->drag->source);
+	}
+}
+
 static void handle_request_selection(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, request_selection);
 	struct wlr_seat_request_set_selection_event *event = data;
@@ -858,6 +892,7 @@ bool input_init(struct server *server) {
 	listen_for(&server->cursor->events.frame, &server->pointer_frame, handle_frame);
 	listen_for(&server->seat->pointer_state.events.focus_change, &server->pointer_focus, handle_pointer_focus);
 	listen_for(&server->seat->events.request_set_cursor, &server->request_cursor, handle_request_cursor);
+	listen_for(&server->seat->events.request_start_drag, &server->request_start_drag, handle_request_start_drag);
 	listen_for(&server->seat->events.request_set_selection, &server->request_selection, handle_request_selection);
 	listen_for(&server->seat->events.request_set_primary_selection, &server->request_primary_selection,
 		handle_request_primary_selection);
@@ -879,6 +914,7 @@ void input_finish(struct server *server) {
 		wl_list_remove(&server->pointer_frame.link);
 		wl_list_remove(&server->pointer_focus.link);
 		wl_list_remove(&server->request_cursor.link);
+		wl_list_remove(&server->request_start_drag.link);
 		wl_list_remove(&server->request_selection.link);
 		wl_list_remove(&server->request_primary_selection.link);
 	}
