@@ -101,6 +101,11 @@ const struct animation_settings *effects_animation(const struct effect_options *
 	} else if (event == ANIM_LAUNCHER_CLOSE && !effects->launcher_close_custom) {
 		event = ANIM_CLOSE;
 	}
+	if (event == ANIM_DIALOG_OPEN && !effects->dialog_open_custom) {
+		event = ANIM_OPEN;
+	} else if (event == ANIM_DIALOG_CLOSE && !effects->dialog_close_custom) {
+		event = ANIM_CLOSE;
+	}
 	return &effects->animations[event];
 }
 
@@ -870,8 +875,9 @@ static void expire_ghosts(struct server *server, uint64_t now) {
 
 void effects_snapshot(struct server *server, struct wlr_output *output,
 		struct wlr_scene_tree *content, struct appearance from, int dx, int dy,
-		enum animation_event event, struct wlr_scene_tree *parent) {
-	const struct animation_settings *settings = effects_animation(&server->config.effects, event);
+		enum animation_event event, struct wlr_scene_tree *parent,
+		const struct animation_settings *override) {
+	const struct animation_settings *settings = override != NULL ? override : effects_animation(&server->config.effects, event);
 	uint64_t now = animation_now();
 	if (settings->duration_ms == 0 || server->ghost_layer == NULL || now == 0 || server->stopping || output == NULL ||
 			!output->enabled || from.opacity == 0) {
@@ -896,8 +902,7 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 	ghost->dx = dx;
 	ghost->dy = dy;
 	ghost->target_scale = 1;
-	ghost->fade = settings->style != STYLE_SCALE &&
-		(event != ANIM_WORKSPACE || settings->style != STYLE_SLIDE);
+	ghost->fade = animation_fades(settings->style);
 	double scale = animation_window_scale(settings->style);
 	if (scale != 1) {
 		struct appearance target = appearance_scaled(from, scale);
@@ -983,7 +988,7 @@ bool effects_frame(struct server *server, struct wlr_output *output, uint64_t no
 		wlr_scene_node_set_position(&ghost->tree->node,
 			ghost->x + (int)lround(ghost->dx * progress),
 			ghost->y + (int)lround(ghost->dy * progress));
-		struct ghost_frame frame = {progress, 1 + (ghost->target_scale - 1) * progress, ghost->fade};
+		struct ghost_frame frame = {progress, fmax(0.01, 1 + (ghost->target_scale - 1) * progress), ghost->fade};
 		wlr_scene_node_for_each_buffer(&ghost->tree->node, animate_ghost_buffer, &frame);
 		more = true;
 	}

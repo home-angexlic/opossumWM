@@ -59,7 +59,7 @@ dbus-run-session -- ./build/opossumwm --tty --startup foot
 
 This mode needs access to the active session and DRM devices. On Arch, a normal logind session supplies seat access. Exit with Super+Shift+Escape. If input or rendering fails, switch back to another VT and terminate opossumWM from there. Direct DRM and GPU rendering require verification on a physical system.
 
-The standard GLES2 build offers explicit DRM synchronization when the renderer and display backend both support it. Look for `Enabled explicit DRM synchronization` in the compositor log. Test typing and screen sharing in a GPU-accelerated app on the affected system. Open and move windows across workspaces during the test. Windows using explicit synchronization skip the retained snapshot for close and outgoing workspace animations.
+The standard GLES2 build offers explicit DRM synchronization when the renderer and display backend both support it. Look for `Enabled explicit DRM synchronization` in the compositor log. Test typing and screen sharing in a GPU-accelerated app on the affected system. Open and move windows across workspaces during the test. Close and outgoing workspace animations can retain a completed, synchronized GPU frame within the snapshot budget. If a frame is not ready, the compositor skips that snapshot without blocking input.
 
 ## Desktop integration smoke test
 
@@ -80,3 +80,18 @@ dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
 ```
 
 The desktop and original nested tests passed on Arch Linux with Pixman, including runs with AddressSanitizer and UndefinedBehaviorSanitizer. A disposable test account was also used to verify Swaylock's PAM unlock and return of application focus. The physical session and display-manager login still need hardware checks.
+
+## Animation rules, monitor discovery, and pointer capture
+
+After a Meson build, run `meson test -C build --print-errorlogs` for cubic Bézier endpoint, inversion, and overshoot checks, plus animation-rule inheritance and command-line precedence. `tests/animation-config.sh build/opossumwm` checks valid effect configurations and rejects malformed curves.
+
+With the existing nested-test dependencies installed, these tests exercise pixels and protocol behavior.
+
+```sh
+xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  tests/animation-rules-smoke.sh ./build/opossumwm
+xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  tests/pointer-smoke.sh ./build/opossumwm ./build/pointer-test
+```
+
+The pointer test checks locked motion, scaled unlock cursor hints, and confinement-region changes. The installed-session test also checks that `--list-outputs` produces valid TOML and that regular and primary selections survive their original owners exiting. These nested tests do not replace FPS game and mixed-refresh testing on physical hardware.

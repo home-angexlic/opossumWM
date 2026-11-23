@@ -46,7 +46,7 @@ For a custom desktop session, set `OPOSSUMWM_POLKIT_AGENT` before launching opos
 
 ## Clipboard
 
-Use your application’s copy and paste shortcuts. Foot uses **Ctrl+Shift+C** and **Ctrl+Shift+V** for clipboard text. Text selection and middle-click paste use a separate primary selection supported by compatible Wayland and XWayland apps.
+Use your application’s copy and paste shortcuts. Foot uses **Ctrl+Shift+C** and **Ctrl+Shift+V** for clipboard text. Desktop sessions start `wl-clip-persist` for the regular and primary selections, so copied content remains available after its source app closes. It retains the current selection, without saving history to disk. A 16 MiB limit bounds retained selection data, so larger copies remain source-dependent. Set `OPOSSUMWM_CLIPBOARD_PERSIST=0` before starting the session to disable persistence. Custom sessions without `--desktop` can start `wl-clip-persist --clipboard both --selection-size-limit 16777216` themselves. Text selection and middle-click paste use a separate primary selection supported by compatible Wayland and XWayland apps.
 
 ## Lock the screen
 

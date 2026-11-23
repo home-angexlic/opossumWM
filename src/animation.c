@@ -29,7 +29,8 @@ bool animation_parse_curve(const char *name, enum animation_curve *curve) {
 }
 
 bool animation_parse_style(const char *name, enum animation_style *style) {
-	static const char *const names[] = {"slide", "fade", "zoom", "pop", "scale"};
+	static const char *const names[] = {"slide", "fade", "zoom", "pop", "scale",
+		"slide-fade", "slide-zoom", "expand"};
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
 		if (strcmp(names[i], name) == 0) {
 			*style = (enum animation_style)i;
@@ -48,12 +49,14 @@ void animation_start(struct animation *animation, uint64_t now,
 		.stiffness = settings->stiffness,
 		.damping = settings->damping,
 	};
+	memcpy(animation->bezier, settings->bezier, sizeof(animation->bezier));
 }
 
 void animation_offset(const struct animation_settings *settings, int auto_x, int auto_y,
 		int *dx, int *dy) {
 	*dx = *dy = 0;
-	if (settings->style != STYLE_SLIDE) {
+	if (settings->style != STYLE_SLIDE && settings->style != STYLE_SLIDE_FADE &&
+			settings->style != STYLE_SLIDE_ZOOM) {
 		return;
 	}
 	int natural_distance = abs(auto_x) + abs(auto_y);
@@ -77,8 +80,31 @@ double animation_window_scale(enum animation_style style) {
 	case STYLE_ZOOM: return 0.78;
 	case STYLE_POP: return 0.69;
 	case STYLE_SCALE: return 0.50;
+	case STYLE_SLIDE_ZOOM: return 0.92;
+	case STYLE_EXPAND: return 1.10;
 	default: return 1;
 	}
+}
+
+bool animation_fades(enum animation_style style) {
+	return style != STYLE_SLIDE && style != STYLE_SCALE;
+}
+
+/* Invert x(t) with bounded bisection, including flat endpoint tangents. */
+static double cubic(double t, double a, double b) {
+	double u = 1 - t;
+	return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t;
+}
+
+static double bezier_progress(double x, const double points[4]) {
+	double lo = 0, hi = 1, t = x;
+	for (int i = 0; i < 16; ++i) {
+		double value = cubic(t, points[0], points[2]);
+		if (fabs(value - x) < 0.000001) { break; }
+		if (value < x) { lo = t; } else { hi = t; }
+		t = (lo + hi) * 0.5;
+	}
+	return cubic(t, points[1], points[3]);
 }
 
 struct appearance appearance_scaled(struct appearance appearance, double scale) {
@@ -126,6 +152,8 @@ double animation_progress(struct animation *animation, uint64_t now) {
 	case CURVE_POP:
 		t -= 1;
 		return 1 + t * t * (3.2 * t + 2.2);
+	case CURVE_BEZIER:
+		return bezier_progress(t, animation->bezier);
 	case CURVE_EASE_OUT:
 		break;
 	}
@@ -152,6 +180,6 @@ struct appearance appearance_mix(struct appearance from, struct appearance to, d
 			.height = height > 0 ? height : 1,
 		},
 		.opacity = opacity_mix(from.opacity, to.opacity, progress),
-		.scale = from.scale + (to.scale - from.scale) * progress,
+		.scale = fmax(0.01, from.scale + (to.scale - from.scale) * progress),
 	};
 }

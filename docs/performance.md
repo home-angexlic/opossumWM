@@ -68,3 +68,9 @@ opossumwm-session --frame-trace "$HOME/opossumwm-drm.tsv"
 The TSV records timed frame callbacks and backend presentation events for each output. In a `frame` row, `work_ns` measures the handler's elapsed wall time. The result is `submitted`, `idle`, or `error`. In a `present` row, the timestamp comes from the backend for successful presentation and the result is `presented` or `discarded`. Output names and commit sequences relate the two kinds of rows. Quit the compositor normally to flush the trace.
 
 For a physical comparison, collect traces at each monitor's reported refresh rate and include the GPU, driver, renderer, resolution, refresh rate, and active effects. Repeat workspace switches, fullscreen transitions, monitor unplug and reconnect, and a lock after resizing. Use the same workload with the default and low-effects presets. The SceneFX build also needs checks of blur and rounded borders on a supported render device.
+
+## Animation controls update, 0.7.0-22
+
+A single nested Pixman check with eight Foot windows measured 24.1 MiB RSS and 12.5 MiB PSS after visiting both workspaces. Both two-second idle samples recorded zero CPU ticks and zero frame callbacks or output submissions. Four workspace switches presented 65 frames with no failed or discarded frames. Median frame-handler work was 0.83 ms. This is a short regression check, not a physical GPU or mixed-refresh benchmark, and excludes desktop helpers.
+
+Per-app animation settings allocate storage only for rules that contain animation overrides. Bézier inversion uses a bounded search during active animation frames. Clipboard persistence runs in a separate event-driven `wl-clip-persist` process during desktop sessions, without a history database. Its limit is 16 MiB of selection data per selection, plus process and protocol overhead.

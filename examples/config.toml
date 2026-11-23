@@ -29,14 +29,28 @@ shadow_color = "#00000080"
 # rounding = 10                # Requires opossumwm-fx
 
 [animations.window]
-style = "zoom"                # zoom, pop, scale, slide, fade
+style = "zoom"                # zoom, pop, scale, slide, fade, slide-fade, slide-zoom, expand
 duration_ms = 220
 easing = "ease-out"
+# easing = [0.16, 1.0, 0.3, 1.0]  # Cubic Bezier
 
 [animations.workspace]
-style = "slide"               # slide, fade, zoom
+style = "slide"               # slide, fade, zoom, pop, scale, slide-fade, slide-zoom
 duration_ms = 250
 distance = 112
+
+# Optional dialog effects, independent of ordinary windows.
+# [animations.dialog_open]
+# style = "slide-zoom"
+# duration_ms = 180
+# [animations.dialog_close]
+# style = "fade"
+# duration_ms = 140
+
+# Optional mouse acceleration. Raw game deltas remain unaccelerated.
+# [pointer]
+# accel_profile = "flat"       # default, flat, adaptive
+# accel_speed = 0.0            # -1.0 .. 1.0
 
 # Optional shortcuts. Unspecified shortcuts keep their defaults.
 # [keys]
@@ -47,8 +61,11 @@ distance = 112
 # app_id = "my.app"
 # floating = true
 # dialog = true
+# [rules.animations]
+# window_open = { style = "slide-zoom", duration_ms = 180 }
+# window_close = { style = "fade", duration_ms = 140 }
 
-# Optional monitor. Get connector names with wayland-info.
+# Optional monitor. Run opossumwm --list-outputs for names, modes and TOML.
 # [outputs."DP-1"]
 # mode = "1920x1080@165"
 # scale = 1.0

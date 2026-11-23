@@ -102,3 +102,43 @@ install_data('packaging/session/opossumwm-portals.conf',
   install_dir: get_option('datadir') / 'xdg-desktop-portal')
 install_data('packaging/session/opossumwm-wlr.conf', rename: 'opossumwm',
   install_dir: get_option('sysconfdir') / 'xdg' / 'xdg-desktop-portal-wlr')
+
+# Kept separate from the server to avoid Wayland client/server symbol collisions.
+xdg_output_xml = protocols.get_variable(pkgconfig: 'pkgdatadir') / 'unstable/xdg-output/xdg-output-unstable-v1.xml'
+xdg_output_client = custom_target('xdg output client header', input: xdg_output_xml,
+  output: 'xdg-output-client-protocol.h', command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+xdg_output_code = custom_target('xdg output client code', input: xdg_output_xml,
+  output: 'xdg-output-protocol.c', command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+executable('opossumwm-outputs', ['src/outputs-client.c', xdg_output_client, xdg_output_code],
+  dependencies: dependency('wayland-client'), c_args: ['-D_POSIX_C_SOURCE=200809L'],
+  install: true, install_dir: get_option('libexecdir'))
+
+animation_unit = executable('animation-unit', ['tests/animation-unit.c', 'src/animation.c'],
+  include_directories: include_directories('src'),
+  dependencies: [wlroots, cc.find_library('m')], c_args: ['-D_POSIX_C_SOURCE=200809L'])
+test('animation easing and styles', animation_unit)
+
+xdg_shell_client_header = custom_target('test xdg shell client header', input: xdg_shell_xml,
+  output: 'xdg-shell-client.h', command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+xdg_shell_client_code = custom_target('test xdg shell client code', input: xdg_shell_xml,
+  output: 'xdg-shell-client.c', command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+pointer_xml = protocols.get_variable(pkgconfig: 'pkgdatadir') / 'unstable/pointer-constraints/pointer-constraints-unstable-v1.xml'
+pointer_client_header = custom_target('test pointer client header', input: pointer_xml,
+  output: 'pointer-client.h', command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+pointer_client_code = custom_target('test pointer client code', input: pointer_xml,
+  output: 'pointer-client.c', command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+relative_xml = protocols.get_variable(pkgconfig: 'pkgdatadir') / 'unstable/relative-pointer/relative-pointer-unstable-v1.xml'
+relative_client_header = custom_target('test relative pointer header', input: relative_xml,
+  output: 'relative-client.h', command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+relative_client_code = custom_target('test relative pointer code', input: relative_xml,
+  output: 'relative-client.c', command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+executable('pointer-test', ['tests/pointer-client.c', xdg_shell_client_header, xdg_shell_client_code,
+    pointer_client_header, pointer_client_code, relative_client_header, relative_client_code],
+  dependencies: dependency('wayland-client'),
+  c_args: ['-D_POSIX_C_SOURCE=200809L', '-Wno-unused-parameter'])
+
+config_animation_unit = executable('config-animation-unit',
+  ['tests/config-animation-unit.c', 'src/config.c', 'src/animation.c', 'src/effects.c'],
+  include_directories: include_directories('src'), dependencies: common_deps,
+  c_args: flags + ['-ffunction-sections', '-fdata-sections'], link_args: ['-Wl,--gc-sections'])
+test('animation configuration inheritance', config_animation_unit)

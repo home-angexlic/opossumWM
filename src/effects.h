@@ -18,6 +18,7 @@ struct effect_options {
 	struct animation_settings animations[ANIM_EVENT_COUNT];
 	bool decorations, shadows, blur, background_enabled;
 	bool launcher_open_custom, launcher_close_custom;
+	bool dialog_open_custom, dialog_close_custom;
 	int border_size, rounding, shadow_size;
 	enum border_gradient border_gradient;
 	float active_opacity, inactive_opacity, shadow_softness;
@@ -59,7 +60,8 @@ void effects_window_buffers(const struct effect_options *options, struct wlr_sce
 	struct wlr_box geometry, float life, float focus, float opacity, bool framed, bool floating);
 void effects_snapshot(struct server *server, struct wlr_output *output,
 	struct wlr_scene_tree *content, struct appearance from, int dx, int dy,
-	enum animation_event event, struct wlr_scene_tree *parent);
+	enum animation_event event, struct wlr_scene_tree *parent,
+	const struct animation_settings *override);
 bool effects_frame(struct server *server, struct wlr_output *output, uint64_t now);
 void effects_clear_snapshots(struct server *server, struct wlr_output *output);
 void effects_schedule(struct wlr_output *output);

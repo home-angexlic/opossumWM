@@ -52,6 +52,8 @@ struct placement {
 struct window_rule {
 	char *app_id, *title;
 	struct placement place;
+	struct effect_options *animations;
+	unsigned int animation_mask;
 };
 
 struct output_rule {
@@ -74,10 +76,16 @@ struct touchpad_options {
 	int tap_to_click, natural_scroll;
 };
 
+struct pointer_options {
+	int accel_profile; /* -1 driver default, 0 flat, 1 adaptive */
+	double accel_speed; /* NAN driver default */
+};
+
 struct config {
 	struct effect_options effects;
 	struct keyboard_options keyboard;
 	struct touchpad_options touchpad;
+	struct pointer_options pointer;
 	enum layout_kind layouts[WORKSPACE_COUNT];
 	int gaps_inner, gaps_outer, gaps_single, master_count;
 	bool fullscreen_confine, focus_follows_mouse, client_titlebars;
@@ -120,6 +128,8 @@ const struct binding *config_binding(const struct config *config,
 	bool mouse, uint32_t modifiers, uint32_t trigger);
 struct placement config_placement(const struct config *config,
 	const char *app_id, const char *title);
+struct animation_settings config_animation(const struct config *config,
+	const char *app_id, const char *title, bool dialog, enum animation_event event);
 const struct output_rule *config_output(const struct config *config, const char *name);
 
 #endif

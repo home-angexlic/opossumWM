@@ -51,7 +51,7 @@ struct server {
 	struct wlr_relative_pointer_manager_v1 *relative_pointer;
 	struct wlr_pointer_constraints_v1 *pointer_constraints;
 	struct wlr_pointer_constraint_v1 *active_constraint;
-	struct wl_listener new_pointer_constraint, active_constraint_destroy;
+	struct wl_listener new_pointer_constraint, active_constraint_destroy, active_constraint_region;
 	struct wlr_output *split_drag_output;
 	bool split_drag_horizontal;
 	double split_drag_start;

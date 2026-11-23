@@ -100,6 +100,11 @@ bool desktop_start(bool nested) {
 		wlr_log(WLR_ERROR, "Desktop startup files are missing. Install opossumWM or use --startup for a custom session.");
 		return false;
 	}
+	const char *persist = getenv("OPOSSUMWM_CLIPBOARD_PERSIST");
+	if ((persist == NULL || strcmp(persist, "0") != 0) && command_available("wl-clip-persist")) {
+		char *const clipboard[] = {"wl-clip-persist", "--clipboard", "both", "--selection-size-limit", "16777216", NULL};
+		start_client(clipboard, false);
+	}
 	return server_spawn(argv);
 }
 
@@ -254,6 +259,11 @@ bool desktop_doctor(const char *config_path, const struct config *config) {
 		puts("[ok] A PolicyKit authentication agent is available for direct desktop sessions.");
 	} else {
 		puts("[fix] Install polkit-gnome or set OPOSSUMWM_POLKIT_AGENT to an executable path.");
+	}
+	if (command_available("wl-clip-persist")) {
+		puts("[ok] Clipboard persistence is available for desktop sessions.");
+	} else {
+		puts("[optional] Install wl-clip-persist to keep copied content after applications close.");
 	}
 	doctor_portal();
 	return ready;

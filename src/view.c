@@ -441,8 +441,12 @@ static void apply_visual(struct view *view, struct appearance visual) {
 	}
 }
 
+static struct animation_settings view_animation(struct view *view, enum animation_event event) {
+	return config_animation(&view->server->config, view_app_id(view), view_title(view), view->dialog, event);
+}
+
 static void animate_focus(struct view *view, bool focused) {
-	struct animation_settings settings = view->server->config.effects.animations[ANIM_FOCUS];
+	struct animation_settings settings = view_animation(view, ANIM_FOCUS);
 	view->focus_start = view->focus_mix;
 	view->focus_target = focused ? 1 : 0;
 	if (!visible(view)) {
@@ -485,8 +489,8 @@ static void contain_workspace_slide(struct view *view, struct appearance visual,
 	int right = clamp(bounds.x + bounds.width - visual.box.x - width, 0, INT_MAX);
 	int bottom = clamp(bounds.y + bounds.height - visual.box.y - height, 0, INT_MAX);
 	const struct animation_settings *settings = &server->config.effects.animations[ANIM_WORKSPACE];
-	if (settings->curve == CURVE_SPRING) {
-		/* Spring progress can overshoot the destination in either slide. */
+	if (settings->curve == CURVE_SPRING || settings->curve == CURVE_BEZIER || settings->style == STYLE_POP) {
+		/* Curves with overshoot need room on both sides of the target. */
 		if (outgoing) {
 			left /= 2;
 			top /= 2;
@@ -513,7 +517,8 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 	if (revealing) {
 		event = view->reveal_event;
 	}
-	const struct animation_settings *settings = &server->config.effects.animations[event];
+	struct animation_settings resolved = view_animation(view, event);
+	const struct animation_settings *settings = &resolved;
 	if (!visible(view) || !changed || server->drag_view == view ||
 			server->split_drag_output == view->output || settings->duration_ms == 0) {
 		if (view->motion.duration == 0 || !visible(view) || server->drag_view == view || changed) {
@@ -530,7 +535,7 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 	if (revealing) {
 		view->from = appearance_scaled(target, animation_window_scale(settings->style));
 		bool workspace_slide = event == ANIM_WORKSPACE && settings->style == STYLE_SLIDE;
-		view->from.opacity = workspace_slide || settings->style == STYLE_SCALE ? 1 : 0.18f;
+		view->from.opacity = animation_fades(settings->style) ? 0.18f : 1;
 		int dx, dy;
 		if (event == ANIM_WORKSPACE) {
 			dx = view->reveal_x;
@@ -1148,7 +1153,7 @@ static void switch_workspace(struct output *output, unsigned int index, bool foc
 				contain_workspace_slide(view, view->visual, &exit_x, &exit_y, true);
 				if (settings->style != STYLE_SLIDE || exit_x != 0 || exit_y != 0) {
 					effects_snapshot(server, view->output, view->content, view->visual,
-						exit_x, exit_y, ANIM_WORKSPACE, NULL);
+						exit_x, exit_y, ANIM_WORKSPACE, NULL, NULL);
 				}
 			}
 			set_shown(view, false);
@@ -1305,10 +1310,11 @@ void view_toggle_maximized(struct server *server) {
 static void animate_hide(struct view *view, enum animation_event event) {
 	if (visible(view)) {
 		struct server *server = view->server;
-		const struct animation_settings *settings = &server->config.effects.animations[event];
+		struct animation_settings resolved = view_animation(view, event);
+		const struct animation_settings *settings = &resolved;
 		int dx, dy;
 		animation_offset(settings, 0, 48, &dx, &dy);
-		effects_snapshot(server, view->output, view->content, view->visual, -dx, -dy, event, NULL);
+		effects_snapshot(server, view->output, view->content, view->visual, -dx, -dy, event, NULL, settings);
 	}
 }
 

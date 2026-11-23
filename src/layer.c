@@ -277,7 +277,7 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 			.scale = 1,
 		};
 		effects_snapshot(layer->server, layer->surface->output, layer->content,
-			from, -dx, -dy, ANIM_LAUNCHER_CLOSE, layer->tree->node.parent);
+			from, -dx, -dy, ANIM_LAUNCHER_CLOSE, layer->tree->node.parent, NULL);
 	}
 	layer->opening.duration = 0;
 	layer->offset_x = layer->offset_y = 0;

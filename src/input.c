@@ -333,6 +333,27 @@ static void configure_touchpad(struct wlr_input_device *device, const struct tou
 #endif
 }
 
+static void configure_pointer(struct wlr_input_device *device, const struct pointer_options *options) {
+#ifdef WLR_HAS_LIBINPUT_BACKEND
+	if (!wlr_input_device_is_libinput(device)) { return; }
+	struct libinput_device *handle = wlr_libinput_get_device_handle(device);
+	/* Mouse controls leave touchpads with their separate driver settings. */
+	if (libinput_device_config_tap_get_finger_count(handle) > 0 ||
+			!libinput_device_config_accel_is_available(handle)) { return; }
+	enum libinput_config_accel_profile profile = libinput_device_config_accel_get_default_profile(handle);
+	if (options->accel_profile >= 0) {
+		profile = options->accel_profile == 0 ? LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT : LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
+	}
+	if (libinput_device_config_accel_get_profiles(handle) & profile) {
+		libinput_device_config_accel_set_profile(handle, profile);
+	}
+	libinput_device_config_accel_set_speed(handle, isfinite(options->accel_speed) ? options->accel_speed :
+		libinput_device_config_accel_get_default_speed(handle));
+#else
+	(void)device; (void)options;
+#endif
+}
+
 static void add_pointer(struct server *server, struct wlr_input_device *device) {
 	struct input_pointer *pointer = calloc(1, sizeof(*pointer));
 	if (pointer == NULL) {
@@ -342,6 +363,7 @@ static void add_pointer(struct server *server, struct wlr_input_device *device) 
 	pointer->server = server;
 	pointer->device = device;
 	configure_touchpad(device, &server->config.touchpad);
+	configure_pointer(device, &server->config.pointer);
 	wlr_cursor_attach_input_device(server->cursor, device);
 	if (wlr_input_device_is_wl(device)) {
 		const char *name = wlr_pointer_from_input_device(device)->output_name;
@@ -382,6 +404,15 @@ void input_update_config(struct server *server, const struct config *previous) {
 			configure_touchpad(pointer->device, &server->config.touchpad);
 		}
 	}
+	if (previous->pointer.accel_profile != server->config.pointer.accel_profile ||
+			isfinite(previous->pointer.accel_speed) != isfinite(server->config.pointer.accel_speed) ||
+			(isfinite(previous->pointer.accel_speed) && previous->pointer.accel_speed != server->config.pointer.accel_speed)) {
+		struct input_pointer *pointer;
+		wl_list_for_each(pointer, &server->pointers, link) {
+			configure_pointer(pointer->device, &server->config.pointer);
+		}
+	}
+
 }
 
 static void handle_new_input(struct wl_listener *listener, void *data) {
@@ -394,10 +425,62 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
 	}
 }
 
+/* Convert a surface-local cursor hint back through fullscreen/animation scaling. */
+static bool warp_surface_point(struct server *server, struct wlr_surface *surface, double x, double y) {
+	double sx, sy, tx, ty, unused;
+	struct wlr_surface *at;
+	struct view *view = view_at(server, server->cursor->x, server->cursor->y, &at, &sx, &sy);
+	if (!view_surface_coords(view, surface, server->cursor->x, server->cursor->y, &sx, &sy) ||
+			!view_surface_coords(view, surface, server->cursor->x + 1, server->cursor->y, &tx, &unused) ||
+			!view_surface_coords(view, surface, server->cursor->x, server->cursor->y + 1, &unused, &ty) ||
+			tx == sx || ty == sy) {
+		return false;
+	}
+	wlr_cursor_warp_closest(server->cursor, NULL, server->cursor->x + (x - sx) / (tx - sx),
+		server->cursor->y + (y - sy) / (ty - sy));
+	return true;
+}
+
+static void restore_cursor_hint(struct server *server) {
+	struct wlr_pointer_constraint_v1 *constraint = server->active_constraint;
+	if (constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED &&
+			constraint->current.cursor_hint.enabled && !server->stopping && !server->locked &&
+			server->seat->pointer_state.focused_surface == constraint->surface &&
+			pixman_region32_contains_point(&constraint->surface->input_region,
+				floor(constraint->current.cursor_hint.x), floor(constraint->current.cursor_hint.y), NULL)) {
+		warp_surface_point(server, constraint->surface,
+			constraint->current.cursor_hint.x, constraint->current.cursor_hint.y);
+		input_refresh_pointer(server);
+	}
+}
+
+static void handle_constraint_region(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct server *server = wl_container_of(listener, server, active_constraint_region);
+	struct wlr_pointer_constraint_v1 *constraint = server->active_constraint;
+	if (constraint->type != WLR_POINTER_CONSTRAINT_V1_CONFINED) { return; }
+	double sx = server->seat->pointer_state.sx, sy = server->seat->pointer_state.sy;
+	if (pixman_region32_contains_point(&constraint->region, floor(sx), floor(sy), NULL)) { return; }
+	int count = 0;
+	pixman_box32_t *boxes = pixman_region32_rectangles(&constraint->region, &count);
+	double nearest = INFINITY, x = sx, y = sy;
+	for (int i = 0; i < count; ++i) {
+		double cx = fmax(boxes[i].x1, fmin(sx, boxes[i].x2 - 0.01));
+		double cy = fmax(boxes[i].y1, fmin(sy, boxes[i].y2 - 0.01));
+		double distance = (cx - sx) * (cx - sx) + (cy - sy) * (cy - sy);
+		if (distance < nearest) { nearest = distance; x = cx; y = cy; }
+	}
+	if (count > 0 && warp_surface_point(server, constraint->surface, x, y)) {
+		input_refresh_pointer(server);
+	}
+}
+
 static void handle_constraint_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct server *server = wl_container_of(listener, server, active_constraint_destroy);
+	restore_cursor_hint(server);
 	wl_list_remove(&server->active_constraint_destroy.link);
+	wl_list_remove(&server->active_constraint_region.link);
 	server->active_constraint = NULL;
 }
 
@@ -422,6 +505,7 @@ static void update_pointer_constraint(struct server *server, struct wlr_surface 
 	if (constraint != NULL) {
 		server->active_constraint = constraint;
 		listen_for(&constraint->events.destroy, &server->active_constraint_destroy, handle_constraint_destroy);
+		listen_for(&constraint->events.set_region, &server->active_constraint_region, handle_constraint_region);
 		wlr_pointer_constraint_v1_send_activated(constraint);
 	}
 }

@@ -124,5 +124,31 @@ for ((i=0; i<100; ++i)); do
 done
 wait_log "$log/unscaled" 'logical_(width|size).*1100'
 echo 'PASS: monitor scale and keyboard repeat update live, and scale returns to 1 when removed'
+
+"$wm" --list-outputs >"$log/outputs.toml"
+grep -q '^\[outputs\."WL-1"\]' "$log/outputs.toml"
+"$wm" --check-config --config "$log/outputs.toml"
+echo 'PASS: monitor discovery returns valid copyable TOML'
+
+for selection in regular primary; do
+	flags=()
+	if [[ $selection == primary ]]; then flags+=(--primary); fi
+	printf '%s' "persistent $selection" | wl-copy --foreground "${flags[@]}" >"$log/copy.log" 2>&1 &
+	copy=$!
+	pids+=("$copy")
+	# The original owner is replaced only after the persistence helper has read its content.
+	for ((i=0; i<100; ++i)); do
+		if ! kill -0 "$copy" 2>/dev/null; then break; fi
+		sleep .06
+	done
+	if kill -0 "$copy" 2>/dev/null; then
+		echo 'Clipboard persistence did not take ownership' >&2
+		exit 1
+	fi
+	wait "$copy"
+	test "$(timeout 4 wl-paste --no-newline "${flags[@]}")" = "persistent $selection"
+done
+echo 'PASS: regular and primary clipboard survive their original owners exiting'
+
 kill -TERM "$wm_pid"
 wait "$wm_pid"

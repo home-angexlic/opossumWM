@@ -105,7 +105,7 @@ duration_ms = 260
 | `stiffness`, `damping` | Spring curve parameters. Stiffness ranges from 1 to 900 and damping from 1 to 30. |
 | `enabled` | `true` or `false`. Global `false` disables all events. |
 
-Use `window` for shared opening and closing settings. A `window_open` or `window_close` table overrides individual fields for that event. Window effects support `slide`, `fade`, `zoom`, `pop`, and `scale`. Workspace effects support `slide`, `fade`, and `zoom`. Other event tables are `window_move`, `window_resize`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. For slides, choose a `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. For a slide, set `distance` from 0 to 512 logical pixels in the event table. Zero chooses the event’s default distance. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
+Use `window` for shared opening and closing settings. A `window_open` or `window_close` table overrides individual fields for that event. Window effects support `slide`, `fade`, `zoom`, `pop`, `scale`, `slide-fade`, `slide-zoom`, and `expand`. Workspace effects support all of these except `expand`. Other event tables are `window_move`, `window_resize`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. For slides, choose a `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. For a slide, set `distance` from 0 to 512 logical pixels in the event table. Zero chooses the event’s default distance. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
 
 ```toml
 [animations.launcher_open]
@@ -118,7 +118,7 @@ style = "fade"
 duration_ms = 120
 ```
 
-Window opening, closing, and the scratchpad also accept `zoom`, `pop`, and `scale`. Zoom fades in while growing from 78% of the final size. Pop grows from 69% and overshoots before settling with the default easing. Scale starts at half size and uses the window's configured opacity while growing. All three shrink and fade out when closing. They scale around the center and work with the standard renderer. [Watch the recordings](opossumwm-2d-animations.gif)
+Window opening, closing, and the scratchpad also accept `zoom`, `pop`, and `scale`. Zoom fades in while growing from 78% of the final size. Pop grows from 69% and overshoots before settling with the default easing. Scale starts at half size and uses the window's configured opacity while growing. Zoom and pop shrink and fade out when closing. Scale shrinks without fading. They scale around the center and work with the standard renderer. [Watch the recordings](opossumwm-2d-animations.gif)
 
 ```toml
 [animations]
@@ -200,7 +200,7 @@ x = 1920
 y = 0
 ```
 
-Use connector names from the startup log or `wayland-info`. Position, scale and rotation apply on reload with Super+Shift+R. Set `rotation` to 0, 90, 180 or 270 degrees. Coordinates are logical pixels after scaling and rotation. Use `mode = "preferred"`, a size such as `"2560x1440"`, or a size and refresh rate such as `"2560x1440@144"`. Whole-Hz requests match the closest advertised rate within half a hertz. A fractional rate such as `"1920x1080@59.94"` matches that rate in millihertz. With no position set, opossumWM places the output automatically. The existing `width`, `height`, and optional `refresh_mhz` fields also work. With no refresh specified, the compositor chooses the fastest available mode at that size. Physical mode changes apply on reload if the backend accepts them. An unavailable mode uses the preferred mode at startup and preserves the current mode during reload. Removing the configured scale returns it to 1. For nested outputs, configure the initial window size at startup and let the parent compositor handle later resizes and refresh timing.
+Run `opossumwm --list-outputs` inside your session for connector names, advertised modes, current refresh rates, positions, scales, and copyable TOML. This is a read-only command. `--outputs N` still creates N nested output windows. Position, scale and rotation apply on reload with Super+Shift+R. Set `rotation` to 0, 90, 180 or 270 degrees. Coordinates are logical pixels after scaling and rotation. Use `mode = "preferred"`, a size such as `"2560x1440"`, or a size and refresh rate such as `"2560x1440@144"`. Whole-Hz requests match the closest advertised rate within half a hertz. A fractional rate such as `"1920x1080@59.94"` matches that rate in millihertz. With no position set, opossumWM places the output automatically. The existing `width`, `height`, and optional `refresh_mhz` fields also work. With no refresh specified, the compositor chooses the fastest available mode at that size. Physical mode changes apply on reload if the backend accepts them. An unavailable mode uses the preferred mode at startup and preserves the current mode during reload. Removing the configured scale returns it to 1. For nested outputs, configure the initial window size at startup and let the parent compositor handle later resizes and refresh timing.
 
 ### Fullscreen cursor confinement
 
@@ -217,3 +217,56 @@ opossumwm --check-config
 ```
 
 Press Super+Shift+R after validation. Copy any monitor, keyboard, or app rules you want to keep from the backup.
+
+## Additional animation controls
+
+`slide` moves without fading. `slide-fade` combines movement and opacity. `slide-zoom` also grows from 92% size. `expand` fades from 110% down to normal size when opening and expands on closing. These effects use the existing frame scheduler and bounded close snapshots. They add no background timer or renderer dependency.
+
+Set `easing` to a curve name or four cubic Bézier control coordinates. The x coordinates must be between 0 and 1. The y coordinates can range from -2 to 3 for deliberate overshoot. The final frame always settles at the exact target.
+
+```toml
+[animations.window]
+style = "slide-zoom"
+easing = [0.16, 1.0, 0.3, 1.0]
+duration_ms = 260
+
+[animations.workspace]
+style = "slide-fade"
+direction = "left"
+distance = 140
+easing = [0.22, 1.0, 0.36, 1.0]
+duration_ms = 300
+
+[animations.dialog_open]
+style = "pop"
+duration_ms = 190
+
+[animations.dialog_close]
+style = "fade"
+duration_ms = 140
+```
+
+Dialogs inherit normal window effects unless their event is configured. Animation rules use the same app ID and title glob matching as placement rules. A matching rule overrides only the events it names. For the same event, the last matching rule wins and unspecified fields inherit the global configuration. Shared `window` overrides affect opening and closing, including dialogs unless a dialog event is explicit. Workspace transitions always use the global workspace settings. Global event disabling and command-line overrides take precedence.
+
+```toml
+[[rules]]
+app_id = "foot"
+[rules.animations]
+window_open = { style = "slide-zoom", duration_ms = 240 }
+window_close = { style = "fade", duration_ms = 160 }
+
+[[rules]]
+app_id = "my.game"
+[rules.animations]
+enabled = false
+```
+
+## Mouse acceleration
+
+```toml
+[pointer]
+accel_profile = "flat"
+accel_speed = 0.0
+```
+
+Profiles are `default`, `flat`, and `adaptive`. Speed ranges from -1 to 1. Unspecified settings use the device driver's defaults, including after a config entry is removed and reloaded. These settings apply to supported libinput mice. Touchpads keep their separate settings. Relative-pointer clients receive both accelerated and raw deltas, so games can choose raw input independently. Pointer lock freezes the compositor cursor while preserving relative motion. Confinement updates and unlock cursor hints respect surface scaling. Hold Super to leave capture. Physical GPU performance, mixed-refresh timing, and FPS game behavior still need testing on real hardware.

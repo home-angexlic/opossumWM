@@ -21,6 +21,7 @@
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_ext_data_control_v1.h>
 #include <wlr/types/wlr_ext_image_capture_source_v1.h>
 #include <wlr/types/wlr_ext_image_copy_capture_v1.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
@@ -162,7 +163,8 @@ static bool setup(struct server *server, struct wl_event_loop *loop) {
 	if (!wlr_renderer_init_wl_display(server->renderer, server->display) ||
 			!(server->compositor = wlr_compositor_create(server->display, 6, server->renderer)) ||
 			!wlr_subcompositor_create(server->display) ||
-			!wlr_data_device_manager_create(server->display)) {
+			!wlr_data_device_manager_create(server->display) ||
+			!wlr_ext_data_control_manager_v1_create(server->display, 1)) {
 		wlr_log(WLR_ERROR, "Could not initialize the Wayland core protocols");
 		return false;
 	}
@@ -283,6 +285,7 @@ enum effect_option {
 	OPT_DOCTOR,
 	OPT_LAUNCHER,
 	OPT_TERMINAL,
+	OPT_LIST_OUTPUTS,
 };
 
 static void usage(FILE *stream, const char *program) {
@@ -298,12 +301,13 @@ static void usage(FILE *stream, const char *program) {
 		"  --config PATH      Use a specific TOML configuration file\n"
 		"  --check-config     Validate configuration and exit without a display\n"
 		"  --doctor           Check configuration and desktop dependencies\n"
+		"  --list-outputs     List connected monitors and copyable TOML settings\n"
 		"  --launcher         Open the application menu on the current Wayland display\n"
 		"  --terminal         Open the default terminal on the current Wayland display\n"
 		"  --animation-ms N   Duration from 0 to 2000 ms (default 180)\n"
 		"  --no-animations   Disable animations\n"
 		"  --animation-curve ease-out|linear|spring|bounce\n"
-		"  --window-animation slide|fade|zoom|pop|scale  Window animation style\n"
+		"  --window-animation STYLE  slide, fade, zoom, pop, scale, slide-fade, slide-zoom, expand\n"
 		"  --no-decorations  Disable borders and rounded corners\n"
 		"  --no-shadows      Disable shadows on floating windows\n"
 		"  --inactive-opacity P  Set opacity of unfocused windows (0 to 1)\n"
@@ -330,6 +334,7 @@ int main(int argc, char **argv) {
 		{"doctor", no_argument, NULL, OPT_DOCTOR},
 		{"launcher", no_argument, NULL, OPT_LAUNCHER},
 		{"terminal", no_argument, NULL, OPT_TERMINAL},
+		{"list-outputs", no_argument, NULL, OPT_LIST_OUTPUTS},
 		{"xwayland", no_argument, NULL, OPT_XWAYLAND},
 		{"frame-trace", required_argument, NULL, OPT_FRAME_TRACE},
 		{"animation-ms", required_argument, NULL, OPT_ANIMATION_MS},
@@ -353,7 +358,7 @@ int main(int argc, char **argv) {
 	const char *explicit_config = NULL;
 	const char *trace_path = NULL;
 	bool check_config = false, xwayland = false;
-	bool doctor = false, launcher = false, terminal = false;
+	bool doctor = false, launcher = false, terminal = false, list_outputs = false;
 	int outputs = 1;
 	bool outputs_set = false;
 	enum wlr_log_importance verbosity = WLR_INFO;
@@ -385,6 +390,7 @@ int main(int argc, char **argv) {
 		case OPT_DOCTOR: doctor = true; break;
 		case OPT_LAUNCHER: launcher = true; break;
 		case OPT_TERMINAL: terminal = true; break;
+		case OPT_LIST_OUTPUTS: list_outputs = true; break;
 		case OPT_XWAYLAND: xwayland = true; break;
 		case OPT_FRAME_TRACE: trace_path = optarg; break;
 		case OPT_ANIMATION_MS:
@@ -449,11 +455,16 @@ int main(int argc, char **argv) {
 		}
 	}
 	if (optind < argc || (tty && (nested || outputs_set)) ||
-			check_config + doctor + launcher + terminal > 1) {
+			check_config + doctor + launcher + terminal + list_outputs > 1) {
 		usage(stderr, argv[0]);
 		return EXIT_FAILURE;
 	}
 	wlr_log_init(verbosity, NULL);
+	if (list_outputs) {
+		execl(OPOSSUMWM_LIBEXECDIR "/opossumwm-outputs", "opossumwm-outputs", (char *)NULL);
+		wlr_log_errno(WLR_ERROR, "Could not start monitor discovery. Reinstall the opossumwm package");
+		return EXIT_FAILURE;
+	}
 	if (launcher || terminal) {
 		return (launcher ? desktop_launcher(true) : desktop_terminal(true)) ? EXIT_SUCCESS : EXIT_FAILURE;
 	}

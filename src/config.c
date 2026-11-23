@@ -359,9 +359,23 @@ static bool read_animation_options(toml_datum_t table, struct animation_settings
 	settings->duration_ms = (unsigned int)duration;
 	*duration_set = toml_get(table, "duration_ms").type != TOML_UNKNOWN;
 	toml_datum_t easing = toml_get(table, "easing");
-	return easing.type == TOML_UNKNOWN ||
-		(is_string(easing) && animation_parse_curve(easing.u.s, &settings->curve)) ||
-		invalid(easing, "easing", "expected ease-out, linear, spring, or bounce");
+	if (easing.type == TOML_UNKNOWN) { return true; }
+	if (easing.type == TOML_ARRAY && easing.u.arr.size == 4) {
+		for (int i = 0; i < 4; ++i) {
+			toml_datum_t point = easing.u.arr.elem[i];
+			double value = point.type == TOML_INT64 ? (double)point.u.int64 :
+				point.type == TOML_FP64 ? point.u.fp64 : NAN;
+			double low = i % 2 == 0 ? 0 : -2, high = i % 2 == 0 ? 1 : 3;
+			if (!isfinite(value) || value < low || value > high) {
+				return invalid(point, "easing", "Bezier x coordinates must be 0..1, y coordinates -2..3");
+			}
+			settings->bezier[i] = value;
+		}
+		settings->curve = CURVE_BEZIER;
+		return true;
+	}
+	return (is_string(easing) && animation_parse_curve(easing.u.s, &settings->curve)) ||
+		invalid(easing, "easing", "expected ease-out, linear, spring, bounce, or [x1, y1, x2, y2]");
 }
 
 static bool read_animation_event(toml_datum_t value, const char *name,
@@ -395,7 +409,7 @@ static bool read_animation_event(toml_datum_t value, const char *name,
 		if (!is_string(style) || !animation_parse_style(style.u.s, &settings->style) ||
 				(!can_scale && animation_window_scale(settings->style) != 1)) {
 			return invalid(style, name, can_scale ?
-				"expected slide, fade, zoom, pop, or scale" : "expected slide or fade");
+				"expected slide, fade, zoom, pop, scale, slide-fade, slide-zoom, or expand" : "expected slide or fade");
 		}
 	}
 	return true;
@@ -413,7 +427,7 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 	struct animation_settings base = effects->animations[ANIM_OPEN];
 	if (!check_table(table, "animations", "enabled duration_ms speed easing stiffness damping "
 			"window window_open window_close window_move window_resize workspace fullscreen maximize floating focus scratchpad "
-			"launcher_open launcher_close") ||
+			"launcher_open launcher_close dialog_open dialog_close") ||
 			!read_animation_options(table, &base, &enabled, &duration_set, &speed)) {
 		return false;
 	}
@@ -425,9 +439,10 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 		}
 		if (easing_set) {
 			event->curve = base.curve;
+			memcpy(event->bezier, base.bezier, sizeof(event->bezier));
 		}
-		event->stiffness = base.stiffness;
-		event->damping = base.damping;
+		if (toml_get(table, "stiffness").type != TOML_UNKNOWN) { event->stiffness = base.stiffness; }
+		if (toml_get(table, "damping").type != TOML_UNKNOWN) { event->damping = base.damping; }
 		bool can_slide = i == ANIM_OPEN || i == ANIM_CLOSE || i == ANIM_WORKSPACE || i == ANIM_SCRATCHPAD;
 		bool event_enabled = true;
 		double event_speed = speed;
@@ -440,14 +455,14 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 		if (!read_animation_event(value, names[i], event, can_slide, can_slide, &event_enabled, &event_speed)) {
 			return false;
 		}
-		if (i == ANIM_WORKSPACE && (event->style == STYLE_POP || event->style == STYLE_SCALE)) {
-			return invalid(value, names[i], "expected slide, fade, or zoom");
+		if (i == ANIM_WORKSPACE && event->style == STYLE_EXPAND) {
+			return invalid(value, names[i], "expand is a window effect; use zoom for workspaces");
 		}
 		event->duration_ms = enabled && event_enabled ? (unsigned int)lround(event->duration_ms / event_speed) : 0;
 	}
 	toml_datum_t open = toml_get(table, "launcher_open"), close = toml_get(table, "launcher_close");
-	effects->launcher_open_custom = open.type != TOML_UNKNOWN;
-	effects->launcher_close_custom = close.type != TOML_UNKNOWN;
+	effects->launcher_open_custom |= open.type != TOML_UNKNOWN;
+	effects->launcher_close_custom |= close.type != TOML_UNKNOWN;
 	for (enum animation_event i = ANIM_LAUNCHER_OPEN; i <= ANIM_LAUNCHER_CLOSE; ++i) {
 		bool opening = i == ANIM_LAUNCHER_OPEN;
 		toml_datum_t value = opening ? open : close;
@@ -467,6 +482,32 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 		}
 		event->duration_ms = enabled && event_enabled ? (unsigned int)lround(event->duration_ms / event_speed) : 0;
 	}
+	for (enum animation_event i = ANIM_DIALOG_OPEN; i <= ANIM_DIALOG_CLOSE; ++i) {
+		bool opening = i == ANIM_DIALOG_OPEN;
+		const char *name = opening ? "dialog_open" : "dialog_close";
+		toml_datum_t value = toml_get(table, name);
+		bool custom = value.type != TOML_UNKNOWN;
+		bool inherited = opening ? effects->dialog_open_custom : effects->dialog_close_custom;
+		if (opening) { effects->dialog_open_custom |= custom; }
+		else { effects->dialog_close_custom |= custom; }
+		if (!custom && !inherited) { continue; }
+		struct animation_settings *event = &effects->animations[i];
+		if (!inherited) { *event = effects->animations[opening ? ANIM_OPEN : ANIM_CLOSE]; }
+		else {
+			if (duration_set) { event->duration_ms = base.duration_ms; }
+			if (easing_set) { event->curve = base.curve; memcpy(event->bezier, base.bezier, sizeof(event->bezier)); }
+			if (toml_get(table, "stiffness").type != TOML_UNKNOWN) { event->stiffness = base.stiffness; }
+			if (toml_get(table, "damping").type != TOML_UNKNOWN) { event->damping = base.damping; }
+		}
+		bool event_enabled = true;
+		double event_speed = inherited || (value.type == TOML_TABLE &&
+			toml_get(value, "duration_ms").type != TOML_UNKNOWN) ? speed : 1;
+		if (!read_animation_event(value, name, event, true, true, &event_enabled, &event_speed)) {
+			return false;
+		}
+		event->duration_ms = enabled && event_enabled ? (unsigned int)lround(event->duration_ms / event_speed) : 0;
+	}
+
 	return true;
 }
 
@@ -662,9 +703,9 @@ static void default_bindings(struct config *config) {
 		.trigger = BTN_RIGHT, .action = BIND_DRAG_RESIZE});
 }
 
-static bool read_rule(toml_datum_t table, struct window_rule *rule) {
+static bool read_rule(toml_datum_t table, struct window_rule *rule, const struct effect_options *effects) {
 	if (!check_table(table, "rules",
-			"app_id title output floating titlebar border allow_fullscreen dialog workspace width height x y opacity")) {
+			"app_id title output floating titlebar border allow_fullscreen dialog workspace width height x y opacity animations")) {
 		return false;
 	}
 	toml_datum_t app_id = toml_get(table, "app_id"), title = toml_get(table, "title");
@@ -706,8 +747,51 @@ static bool read_rule(toml_datum_t table, struct window_rule *rule) {
 			place->fields |= fields[i].bit;
 		}
 	}
-	return place->fields != 0 || place->output != NULL ||
-		invalid(table, "rules", "expected a placement or opacity setting");
+	toml_datum_t animations = toml_get(table, "animations");
+	if (animations.type != TOML_UNKNOWN) {
+		if (!check_table(animations, "rules.animations", "enabled duration_ms speed easing stiffness damping "
+				"window window_open window_close window_move window_resize fullscreen maximize floating focus scratchpad dialog_open dialog_close")) {
+			return false;
+		}
+		rule->animations = malloc(sizeof(*rule->animations));
+		if (rule->animations == NULL) { return false; }
+		*rule->animations = *effects;
+		if (!read_animations(animations, rule->animations)) { return false; }
+		static const char *const events[ANIM_EVENT_COUNT] = {
+			[ANIM_OPEN] = "window_open", [ANIM_CLOSE] = "window_close", [ANIM_MOVE] = "window_move",
+			[ANIM_RESIZE] = "window_resize", [ANIM_FULLSCREEN] = "fullscreen", [ANIM_MAXIMIZE] = "maximize",
+			[ANIM_FLOAT] = "floating", [ANIM_FOCUS] = "focus", [ANIM_SCRATCHPAD] = "scratchpad",
+			[ANIM_DIALOG_OPEN] = "dialog_open", [ANIM_DIALOG_CLOSE] = "dialog_close",
+		};
+		bool all = false;
+		static const char *const common[] = {"enabled", "duration_ms", "speed", "easing", "stiffness", "damping"};
+		for (size_t i = 0; i < sizeof(common) / sizeof(common[0]); ++i) {
+			all |= toml_get(animations, common[i]).type != TOML_UNKNOWN;
+		}
+		bool window = toml_get(animations, "window").type != TOML_UNKNOWN;
+		for (size_t i = 0; i < ANIM_EVENT_COUNT; ++i) {
+			if (events[i] != NULL && (all || toml_get(animations, events[i]).type != TOML_UNKNOWN ||
+					(window && (i == ANIM_OPEN || i == ANIM_CLOSE || i == ANIM_DIALOG_OPEN || i == ANIM_DIALOG_CLOSE)))) {
+				rule->animation_mask |= 1u << i;
+			}
+		}
+		/* Window overrides also apply to dialogs unless the dialog event is explicit. */
+		if (rule->animation_mask & (1u << ANIM_OPEN)) { rule->animation_mask |= 1u << ANIM_DIALOG_OPEN; }
+		if (rule->animation_mask & (1u << ANIM_CLOSE)) { rule->animation_mask |= 1u << ANIM_DIALOG_CLOSE; }
+		if ((window || toml_get(animations, "window_open").type != TOML_UNKNOWN) &&
+				toml_get(animations, "dialog_open").type == TOML_UNKNOWN) {
+			rule->animations->dialog_open_custom = true;
+			rule->animations->animations[ANIM_DIALOG_OPEN] = rule->animations->animations[ANIM_OPEN];
+		}
+		if ((window || toml_get(animations, "window_close").type != TOML_UNKNOWN) &&
+				toml_get(animations, "dialog_close").type == TOML_UNKNOWN) {
+			rule->animations->dialog_close_custom = true;
+			rule->animations->animations[ANIM_DIALOG_CLOSE] = rule->animations->animations[ANIM_CLOSE];
+		}
+	}
+
+	return place->fields != 0 || place->output != NULL || rule->animations != NULL ||
+		invalid(table, "rules", "expected a placement, opacity, or animation setting");
 }
 
 static bool read_rules(toml_datum_t array, struct config *config) {
@@ -715,7 +799,7 @@ static bool read_rules(toml_datum_t array, struct config *config) {
 		return invalid(array, "rules", "expected an array of up to 128 rules");
 	}
 	for (int i = 0; i < array.u.arr.size; ++i) {
-		if (!read_rule(array.u.arr.elem[i], &config->rules[config->rule_count++])) {
+		if (!read_rule(array.u.arr.elem[i], &config->rules[config->rule_count++], &config->effects)) {
 			return false;
 		}
 	}
@@ -749,6 +833,27 @@ struct placement config_placement(const struct config *config, const char *app_i
 		if (match->fields & RULE_DIALOG) { place.dialog = match->dialog; }
 	}
 	return place;
+}
+
+struct animation_settings config_animation(const struct config *config,
+		const char *app_id, const char *title, bool dialog, enum animation_event event) {
+	if (dialog && event == ANIM_OPEN) { event = ANIM_DIALOG_OPEN; }
+	if (dialog && event == ANIM_CLOSE) { event = ANIM_DIALOG_CLOSE; }
+	if (event == ANIM_EVENT_COUNT) { return (struct animation_settings){0}; }
+	struct animation_settings settings = *effects_animation(&config->effects, event);
+	if (event == ANIM_WORKSPACE) { return settings; }
+	for (size_t i = 0; i < config->rule_count; ++i) {
+		const struct window_rule *rule = &config->rules[i];
+		if (!(rule->animation_mask & (1u << event)) ||
+				(rule->app_id != NULL && (app_id == NULL || fnmatch(rule->app_id, app_id, 0) != 0)) ||
+				(rule->title != NULL && (title == NULL || fnmatch(rule->title, title, 0) != 0))) {
+			continue;
+		}
+		settings = *effects_animation(rule->animations, event);
+	}
+	/* A disabled global event remains disabled, including --no-animations. */
+	if (effects_animation(&config->effects, event)->duration_ms == 0) { settings.duration_ms = 0; }
+	return settings;
 }
 
 static bool read_output_mode(toml_datum_t value, struct output_rule *rule) {
@@ -1049,6 +1154,19 @@ static bool read_touchpad(toml_datum_t table, struct touchpad_options *touchpad)
 	return true;
 }
 
+static bool read_pointer(toml_datum_t table, struct pointer_options *pointer) {
+	if (!check_table(table, "pointer", "accel_profile accel_speed") ||
+			!read_number(table, "accel_speed", &pointer->accel_speed, -1, 1)) { return false; }
+	toml_datum_t profile = toml_get(table, "accel_profile");
+	if (profile.type != TOML_UNKNOWN) {
+		static const char *const names[] = {"default", "flat", "adaptive"};
+		int choice;
+		if (!read_choice(profile, "accel_profile", names, 3, &choice, "expected default, flat, or adaptive")) { return false; }
+		pointer->accel_profile = choice - 1;
+	}
+	return true;
+}
+
 static bool compile_keymap(struct keyboard_options *keyboard) {
 	struct xkb_context *context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	if (context != NULL) {
@@ -1068,7 +1186,7 @@ static bool compile_keymap(struct keyboard_options *keyboard) {
 }
 
 static bool read_config(toml_datum_t root, struct config *config) {
-	if (!check_table(root, "root", "include general workspaces theme decoration blur animations keys mouse keyboard touchpad rules outputs")) {
+	if (!check_table(root, "root", "include general workspaces theme decoration blur animations keys mouse keyboard touchpad pointer rules outputs")) {
 		return false;
 	}
 	/* A preset supplies defaults. Explicit decoration and effect settings win. */
@@ -1077,6 +1195,7 @@ static bool read_config(toml_datum_t root, struct config *config) {
 	toml_datum_t blur = toml_get(root, "blur"), animation = toml_get(root, "animations");
 	toml_datum_t keys = toml_get(root, "keys"), mouse = toml_get(root, "mouse");
 	toml_datum_t keyboard = toml_get(root, "keyboard"), touchpad = toml_get(root, "touchpad");
+	toml_datum_t pointer = toml_get(root, "pointer");
 	toml_datum_t rules = toml_get(root, "rules"), outputs = toml_get(root, "outputs");
 	return (general.type == TOML_UNKNOWN || read_general(general, config)) &&
 		(workspaces.type == TOML_UNKNOWN || read_workspaces(workspaces, config)) &&
@@ -1088,6 +1207,7 @@ static bool read_config(toml_datum_t root, struct config *config) {
 		(mouse.type == TOML_UNKNOWN || read_bindings(mouse, config, true)) &&
 		(keyboard.type == TOML_UNKNOWN || read_keyboard(keyboard, &config->keyboard)) &&
 		(touchpad.type == TOML_UNKNOWN || read_touchpad(touchpad, &config->touchpad)) &&
+		(pointer.type == TOML_UNKNOWN || read_pointer(pointer, &config->pointer)) &&
 		(rules.type == TOML_UNKNOWN || read_rules(rules, config)) &&
 		(outputs.type == TOML_UNKNOWN || read_outputs(outputs, config));
 }
@@ -1098,6 +1218,7 @@ bool config_load(struct config *config, const char *path, bool allow_missing) {
 		.fullscreen_confine = true, .focus_follows_mouse = true, .master_count = 1,
 		.keyboard = {.repeat_rate = 25, .repeat_delay = 600},
 		.touchpad = {.tap_to_click = -1, .natural_scroll = -1},
+		.pointer = {.accel_profile = -1, .accel_speed = NAN},
 	};
 	default_bindings(config);
 	if (path == NULL) {
@@ -1127,8 +1248,7 @@ bool config_load(struct config *config, const char *path, bool allow_missing) {
 	return ok;
 }
 
-void config_apply_overrides(struct config *config, const struct effect_overrides *overrides) {
-	struct effect_options *effects = &config->effects;
+static void override_animations(struct effect_options *effects, const struct effect_overrides *overrides) {
 	unsigned int fields = overrides->fields;
 	for (size_t i = 0; i < ANIM_EVENT_COUNT; ++i) {
 		struct animation_settings *event = &effects->animations[i];
@@ -1138,9 +1258,19 @@ void config_apply_overrides(struct config *config, const struct effect_overrides
 		if ((fields & OVERRIDE_CURVE) && i != ANIM_FOCUS) {
 			event->curve = overrides->curve;
 		}
-		if ((fields & OVERRIDE_WINDOW_STYLE) && (i == ANIM_OPEN || i == ANIM_CLOSE || i == ANIM_SCRATCHPAD)) {
+		if ((fields & OVERRIDE_WINDOW_STYLE) && (i == ANIM_OPEN || i == ANIM_CLOSE || i == ANIM_SCRATCHPAD ||
+				i == ANIM_DIALOG_OPEN || i == ANIM_DIALOG_CLOSE)) {
 			event->style = overrides->style;
 		}
+	}
+}
+
+void config_apply_overrides(struct config *config, const struct effect_overrides *overrides) {
+	struct effect_options *effects = &config->effects;
+	unsigned int fields = overrides->fields;
+	override_animations(effects, overrides);
+	for (size_t i = 0; i < config->rule_count; ++i) {
+		if (config->rules[i].animations != NULL) { override_animations(config->rules[i].animations, overrides); }
 	}
 	if (fields & OVERRIDE_DECORATIONS) { effects->decorations = effects->background_enabled = false; }
 	if (fields & OVERRIDE_SHADOWS) { effects->shadows = false; }
@@ -1169,6 +1299,7 @@ void config_finish(struct config *config) {
 		free(config->rules[i].app_id);
 		free(config->rules[i].title);
 		free(config->rules[i].place.output);
+		free(config->rules[i].animations);
 	}
 	for (size_t i = 0; i < config->output_count; ++i) {
 		free(config->outputs[i].name);
