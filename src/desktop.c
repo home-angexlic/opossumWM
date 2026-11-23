@@ -67,6 +67,7 @@ static bool desktop_command(const struct config *config, bool launcher, bool rep
 		config = &loaded;
 	}
 	const char *command = launcher ? config->desktop.launcher : config->desktop.terminal;
+	if (!launcher && getenv("OPOSSUMWM_TERMINAL") != NULL && *getenv("OPOSSUMWM_TERMINAL") != '\0') { command = terminal_command(); }
 	if (command == NULL) { command = launcher ? "rofi -show drun" : terminal_command(); }
 	bool ok = true;
 	if (*command != '\0') {

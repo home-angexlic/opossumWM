@@ -533,9 +533,9 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 
 	view->from = view->visual;
 	if (revealing) {
-		view->from = appearance_scaled(target, animation_window_scale(settings->style));
+		view->from = appearance_scaled(target, settings->zoom_ratio > 0 && animation_window_scale(settings->style) != 1 ? settings->zoom_ratio : animation_window_scale(settings->style));
 		bool workspace_slide = event == ANIM_WORKSPACE && settings->style == STYLE_SLIDE;
-		view->from.opacity = animation_fades(settings->style) ? 0.18f : 1;
+		view->from.opacity = animation_fades(settings->style) ? settings->initial_opacity : 1;
 		int dx, dy;
 		if (event == ANIM_WORKSPACE) {
 			dx = view->reveal_x;
@@ -578,13 +578,16 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 			view->focus_mix = opacity_mix(view->focus_start, view->focus_target, progress);
 		}
 		if (view->motion.duration != 0) {
+			double opacity_progress = animation_opacity_progress(&view->motion, now);
 			double progress = animation_progress(&view->motion, now);
 			/* A scale overshoot can cross into another output beside the tile. */
 			if (progress > 1 && view->from.scale < 1 && wl_list_length(&server->outputs) > 1) {
 				progress = 1;
 			}
 			struct appearance target = {.box = view->box, .opacity = 1, .scale = 1};
-			apply_visual(view, appearance_mix(view->from, target, progress));
+			struct appearance visual = appearance_mix(view->from, target, progress);
+			visual.opacity = opacity_mix(view->from.opacity, target.opacity, opacity_progress);
+			apply_visual(view, visual);
 			if (view->motion.duration == 0 && view->resize_after_animation) {
 				view->resize_after_animation = false;
 				configure_view(view, view->box);
@@ -858,6 +861,27 @@ void view_focus_monitor(struct server *server, bool next) {
 	}
 }
 
+static struct wlr_box view_inset(const struct config *config, struct wlr_box area) {
+	int x = config->gaps_outer_x >= 0 ? config->gaps_outer_x : config->gaps_outer;
+	int y = config->gaps_outer_y >= 0 ? config->gaps_outer_y : config->gaps_outer;
+	if (area.width > 2 * x) { area.x += x; area.width -= 2 * x; }
+	if (area.height > 2 * y) { area.y += y; area.height -= 2 * y; }
+	return area;
+}
+
+static void view_layout_begin(const struct config *config, struct layout *layout, struct wlr_box area,
+		enum layout_kind kind, size_t count, size_t masters, int split, int inner, int outer) {
+	int ox = config->gaps_outer_x >= 0 ? config->gaps_outer_x : outer;
+	int oy = config->gaps_outer_y >= 0 ? config->gaps_outer_y : outer;
+	if (count == 1 && config->gaps_single >= 0) { ox = oy = config->gaps_single; }
+	if (area.width > 2 * ox) { area.x += ox; area.width -= 2 * ox; }
+	if (area.height > 2 * oy) { area.y += oy; area.height -= 2 * oy; }
+	int ix = config->gaps_inner_x >= 0 ? config->gaps_inner_x : inner;
+	int iy = config->gaps_inner_y >= 0 ? config->gaps_inner_y : inner;
+	layout_begin(layout, area, kind, count, masters, split, ix, 0);
+	layout->inner_gap_y = iy;
+}
+
 static void reflow_output(struct output *output, enum animation_event event, int dx, int dy) {
 	struct server *server = output->server;
 	struct view *view, *fullscreen = NULL;
@@ -880,10 +904,10 @@ static void reflow_output(struct output *output, enum animation_event event, int
 	}
 	struct workspace *ws = &output->workspaces[output->workspace];
 	struct layout layout;
-	struct wlr_box maximized = layout_inset(area, server->config.gaps_outer);
+	struct wlr_box maximized = view_inset(&server->config, area);
 	int tile_gap = tiled == 1 && server->config.gaps_single >= 0 ?
 		server->config.gaps_single : server->config.gaps_outer;
-	layout_begin(&layout, area, ws->layout, tiled, (size_t)ws->master_count, ws->split,
+	view_layout_begin(&server->config, &layout, area, ws->layout, tiled, (size_t)ws->master_count, ws->split,
 		server->config.gaps_inner, tile_gap);
 	wl_list_for_each(view, &server->views, link) {
 		if (!on_workspace(view, output)) {
@@ -1243,7 +1267,7 @@ static void center_floating(struct view *view, struct view *parent) {
 	}
 	struct wlr_box area;
 	output_usable_box(view->server, view->output, &area);
-	area = layout_inset(area, view->server->config.gaps_outer);
+	area = view_inset(&view->server->config, area);
 	if (view->dialog) {
 		view->float_box.width = clamp(view->float_box.width, 1, area.width * 4 / 5 > 0 ? area.width * 4 / 5 : 1);
 		view->float_box.height = clamp(view->float_box.height, 1, area.height * 4 / 5 > 0 ? area.height * 4 / 5 : 1);
@@ -1506,14 +1530,18 @@ bool view_start_split_drag(struct server *server, struct view *hit) {
 	}
 	struct wlr_box area;
 	output_usable_box(server, device, &area);
-	struct wlr_box inner = layout_inset(area, server->config.gaps_outer);
+	struct wlr_box inner = view_inset(&server->config, area);
 	bool horizontal = workspace->layout == LAYOUT_MASTER || inner.width >= inner.height;
 	struct layout layout;
-	layout_begin(&layout, area, workspace->layout, tiles, (size_t)workspace->master_count,
+	view_layout_begin(&server->config, &layout, area, workspace->layout, tiles, (size_t)workspace->master_count,
 		workspace->split, server->config.gaps_inner, server->config.gaps_outer);
 	struct wlr_box first = layout_next(&layout);
-	int length = horizontal ? inner.width : inner.height;
-	int gap = length > server->config.gaps_inner + 2 ? server->config.gaps_inner : 0;
+	int outer = horizontal ? server->config.gaps_outer_x : server->config.gaps_outer_y;
+	if (outer < 0) { outer = server->config.gaps_outer; }
+	int length = (horizontal ? area.width : area.height) - 2 * outer;
+	int inner_gap = horizontal ? server->config.gaps_inner_x : server->config.gaps_inner_y;
+	if (inner_gap < 0) { inner_gap = server->config.gaps_inner; }
+	int gap = length > inner_gap + 2 ? inner_gap : 0;
 	double edge = horizontal ? first.x + first.width : first.y + first.height;
 	double cursor = horizontal ? server->cursor->x : server->cursor->y;
 	if (!wlr_box_contains_point(&inner, server->cursor->x, server->cursor->y) ||
@@ -1576,7 +1604,7 @@ bool view_start_drag(struct view *view, uint32_t edges, bool detach) {
 		}
 		struct wlr_box area;
 		output_usable_box(server, view->output, &area);
-		keep_on_output(&view->float_box, layout_inset(area, server->config.gaps_outer));
+		keep_on_output(&view->float_box, view_inset(&server->config, area));
 		double anchor_x = (server->cursor->x - origin.x) / (origin.width > 0 ? origin.width : 1);
 		double anchor_y = (server->cursor->y - origin.y) / (origin.height > 0 ? origin.height : 1);
 		view->float_box.x = server->cursor->x - view->float_box.width * anchor_x;
@@ -1658,7 +1686,7 @@ static void order_dropped_tile(struct view *drag, struct output *output) {
 	struct wlr_box area;
 	output_usable_box(server, drag->output, &area);
 	struct layout layout;
-	layout_begin(&layout, area, workspace->layout, count, (size_t)workspace->master_count,
+	view_layout_begin(&server->config, &layout, area, workspace->layout, count, (size_t)workspace->master_count,
 		workspace->split, server->config.gaps_inner, server->config.gaps_outer);
 	size_t slot = 0;
 	double best = 0;
@@ -1853,7 +1881,7 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 		if ((place.fields & RULE_Y) != 0) {
 			view->float_box.y = area.y + place.y;
 		}
-		keep_on_output(&view->float_box, layout_inset(area, server->config.gaps_outer));
+		keep_on_output(&view->float_box, view_inset(&server->config, area));
 	}
 	/* A saved maximized state should not cover the layout in an occupied workspace. */
 	if (mode == VIEW_MAXIMIZED && !view->floating) {
@@ -1868,7 +1896,7 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 	if (mode == VIEW_NORMAL && !view->floating) {
 		restore_workspace_tiles(view);
 	}
-	wl_list_insert(server->views.prev, &view->link);
+	wl_list_insert(server->config.new_is_master ? &server->views : server->views.prev, &view->link);
 	foreign_open(view);
 	if (mode == VIEW_NORMAL) {
 		view->mode = VIEW_NORMAL;
@@ -1991,7 +2019,7 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 	if (output != NULL) {
 		struct wlr_box bounds;
 		output_usable_box(view->server, output, &bounds);
-		bounds = layout_inset(bounds, view->server->config.gaps_outer);
+		bounds = view_inset(&view->server->config, bounds);
 		wlr_xdg_toplevel_set_bounds(toplevel, bounds.width, bounds.height);
 	}
 	wlr_xdg_toplevel_set_wm_capabilities(toplevel,

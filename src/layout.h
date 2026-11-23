@@ -19,7 +19,7 @@ struct layout {
 	struct wlr_box stack;
 	enum layout_kind kind;
 	size_t count, index, master_count;
-	int split, inner_gap;
+	int split, inner_gap, inner_gap_y;
 };
 
 struct wlr_box layout_inset(struct wlr_box area, int outer_gap);

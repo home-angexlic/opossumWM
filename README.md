@@ -40,7 +40,7 @@ makepkg -si
 
 - **Tiling and window controls.** Dwindle, master-stack, and monocle layouts with adjustable gaps and master count. Drag tiles, float windows, or tuck one away in the scratchpad.
 - **Independent monitors.** Nine workspaces per monitor with remembered layout and focus. Configure each connector’s resolution, refresh rate, position, scale, and rotation. Discover connected monitors with `opossumwm --list-outputs`.
-- **Editable appearance.** Set background and border colors, gradients, shadows, opacity, and animation timing directly. Choose window and workspace effects, per-app animation rules, dialog effects, and cubic Bézier easing. The optional `opossumwm-fx` build adds GPU rounding and blur through SceneFX.
+- **Editable appearance.** Set background and border colors, gradients, shadow offsets, opacity, cursor theme, and animation timing directly. Adjust horizontal and vertical gaps independently. Choose window and workspace effects, per-app animation rules, dialog effects, and cubic Bézier easing. The optional `opossumwm-fx` build adds GPU rounding and blur through SceneFX.
 - **Desktop integration.** Foot, Waybar, Rofi, Mako, clipboard persistence, and a PolicyKit agent for direct sessions. Optional XWayland supports X11 applications. Monitor and window sharing use PipeWire and `xdg-desktop-portal-wlr` 0.9.0 or newer. [Desktop setup](docs/desktop.md)
 
 ## Shortcuts
@@ -49,6 +49,7 @@ makepkg -si
 
 | Shortcut | Action |
 | --- | --- |
+| Volume up / down / mute | Control the default audio output |
 | Super+Enter | Open a terminal |
 | Super+D | Open the app launcher |
 | Super+1–9 | Switch workspaces on the selected monitor |

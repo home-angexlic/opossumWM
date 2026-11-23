@@ -68,6 +68,7 @@ struct output_rule {
 struct keyboard_options {
 	char *layout, *variant, *options;
 	int repeat_rate, repeat_delay;
+	bool numlock;
 	struct xkb_keymap *keymap;
 };
 
@@ -86,6 +87,10 @@ struct desktop_options {
 };
 
 struct config {
+	char *cursor_theme;
+	int cursor_size;
+	bool new_is_master;
+	int gaps_inner_x, gaps_inner_y, gaps_outer_x, gaps_outer_y;
 	struct desktop_options desktop;
 	struct effect_options effects;
 	struct keyboard_options keyboard;

@@ -7,6 +7,7 @@
 #include <wlr/types/wlr_relative_pointer_v1.h>
 #include <linux/input-event-codes.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <wlr/backend.h>
@@ -277,6 +278,12 @@ static void add_keyboard(struct server *server, struct wlr_input_device *device)
 	if (server->keyboard_group < xkb_keymap_num_layouts(options->keymap)) {
 		set_keyboard_group(keyboard->device, server->keyboard_group);
 	}
+	if (options->numlock) {
+		xkb_mod_index_t index = xkb_keymap_mod_get_index(options->keymap, XKB_MOD_NAME_NUM);
+		if (index != XKB_MOD_INVALID && index < 32) {
+			wlr_keyboard_notify_modifiers(keyboard->device, 0, 0, (uint32_t)1 << index, server->keyboard_group);
+		}
+	}
 	wlr_keyboard_set_repeat_info(keyboard->device, options->repeat_rate, options->repeat_delay);
 	listen_for(&keyboard->device->events.key, &keyboard->key, handle_key);
 	listen_for(&keyboard->device->events.modifiers, &keyboard->modifiers, handle_modifiers);
@@ -381,7 +388,25 @@ static void add_pointer(struct server *server, struct wlr_input_device *device) 
 	update_capabilities(server);
 }
 
+static void export_cursor_settings(const struct config *config) {
+	char size[16];
+	snprintf(size, sizeof(size), "%d", config->cursor_size);
+	setenv("XCURSOR_SIZE", size, 1);
+	if (config->cursor_theme != NULL) { setenv("XCURSOR_THEME", config->cursor_theme, 1); }
+}
+
 void input_update_config(struct server *server, const struct config *previous) {
+	if (previous->cursor_theme != NULL && server->config.cursor_theme == NULL) { unsetenv("XCURSOR_THEME"); }
+	export_cursor_settings(&server->config);
+	if (previous->cursor_size != server->config.cursor_size ||
+			strcmp(previous->cursor_theme ? previous->cursor_theme : "", server->config.cursor_theme ? server->config.cursor_theme : "") != 0) {
+		struct wlr_xcursor_manager *theme = wlr_xcursor_manager_create(server->config.cursor_theme, server->config.cursor_size);
+		if (theme != NULL) {
+			wlr_xcursor_manager_destroy(server->cursor_theme); server->cursor_theme = theme;
+			wlr_cursor_set_xcursor(server->cursor, theme, "default");
+		}
+	}
+
 	const struct keyboard_options *before = &previous->keyboard;
 	const struct keyboard_options *after = &server->config.keyboard;
 	bool remap = strcmp(before->layout ? before->layout : "", after->layout ? after->layout : "") != 0 ||
@@ -394,6 +419,15 @@ void input_update_config(struct server *server, const struct config *previous) {
 	wl_list_for_each(keyboard, &server->keyboards, link) {
 		if (remap && !wlr_keyboard_set_keymap(keyboard->device, after->keymap)) {
 			wlr_log(WLR_ERROR, "Could not reload the XKB keymap for %s", keyboard->device->base.name);
+		}
+		if (before->numlock != after->numlock) {
+			xkb_mod_index_t index = xkb_keymap_mod_get_index(after->keymap, XKB_MOD_NAME_NUM);
+			if (index != XKB_MOD_INVALID && index < 32) {
+				struct wlr_keyboard_modifiers mods = keyboard->device->modifiers;
+				uint32_t bit = (uint32_t)1 << index;
+				wlr_keyboard_notify_modifiers(keyboard->device, mods.depressed, mods.latched,
+					after->numlock ? mods.locked | bit : mods.locked & ~bit, mods.group);
+			}
 		}
 		wlr_keyboard_set_repeat_info(keyboard->device, after->repeat_rate, after->repeat_delay);
 	}
@@ -796,11 +830,12 @@ static void handle_request_primary_selection(struct wl_listener *listener, void 
 }
 
 bool input_init(struct server *server) {
+	export_cursor_settings(&server->config);
 	wl_list_init(&server->keyboards);
 	wl_list_init(&server->pointers);
 	server->seat = wlr_seat_create(server->display, "seat0");
 	server->cursor = wlr_cursor_create();
-	server->cursor_theme = wlr_xcursor_manager_create(NULL, 24);
+	server->cursor_theme = wlr_xcursor_manager_create(server->config.cursor_theme, server->config.cursor_size);
 	if (server->seat == NULL || server->cursor == NULL || server->cursor_theme == NULL) {
 		wlr_log(WLR_ERROR, "Could not create the input seat and cursor");
 		return false;

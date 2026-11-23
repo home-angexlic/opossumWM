@@ -12,6 +12,14 @@ export XDG_DATA_HOME="$log/data" XDG_CACHE_HOME="$log/cache"
 export PATH="$(dirname "$wm"):$PATH" NO_AT_BRIDGE=1
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_CACHE_HOME"
 unset WAYLAND_SOCKET OPOSSUMWM_TERMINAL
+mkdir -p "$log/bin"
+cat >"$log/bin/wpctl" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$*" >>"$XDG_RUNTIME_DIR/media-keys.log"
+MOCK
+chmod +x "$log/bin/wpctl"
+export PATH="$log/bin:$PATH"
+
 pids=()
 cleanup() {
 	local result=$?
@@ -93,6 +101,12 @@ xdotool key Escape
 xdotool key super+shift+F9
 wait_log "$log/wm.log" 'Keyboard layout: English'
 echo 'PASS: default session starts Foot and Waybar, and clients receive the configured keyboard group and repeat'
+xdotool key XF86AudioRaiseVolume XF86AudioLowerVolume XF86AudioMute
+wait_log "$XDG_RUNTIME_DIR/media-keys.log" '^set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%\+$'
+wait_log "$XDG_RUNTIME_DIR/media-keys.log" '^set-volume @DEFAULT_AUDIO_SINK@ 5%-$'
+wait_log "$XDG_RUNTIME_DIR/media-keys.log" '^set-mute @DEFAULT_AUDIO_SINK@ toggle$'
+echo 'PASS: media keys invoke volume up, down and mute without Super'
+
 
 xdotool mousemove --window "$window" 8 18 click 1
 wait_log "$log/wm.log" 'New layer surface rofi' 2

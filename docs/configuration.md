@@ -287,3 +287,56 @@ startup = "swaybg -i ~/Pictures/wallpaper.png"
 Commands support arguments and shell quoting. Use an empty string to disable a component. Omit `bar` to keep the default Waybar startup with its workspace configuration. Omitted settings retain the default apps. Install replacement applications before selecting them.
 
 Super+Enter, Super+D, and the command-line terminal and launcher helpers use these choices. Reload with Super+Shift+R for terminal and launcher changes. Log out and back in for bar, notification daemon, and startup changes. Each startup command runs once per desktop session. An existing executable custom autostart script still takes precedence over the standard bar and notification startup.
+
+## More appearance and input controls
+
+```toml
+[general]
+gaps_inner_x = 5
+gaps_inner_y = 8
+gaps_outer_x = 15
+gaps_outer_y = 12
+cursor_theme = "Bibata-Modern-Ice"
+cursor_size = 24
+new_is_master = false
+
+[keyboard]
+numlock = true
+
+[decoration]
+shadow_size = 14
+shadow_softness = 1.0
+shadow_offset_x = 0
+shadow_offset_y = 4
+shadow_only_floating = true
+
+[animations.window_open]
+zoom_ratio = 0.6
+initial_opacity = 0.3
+easing = [0.22, 1.0, 0.36, 1.0]
+opacity_easing = [0.16, 1.0, 0.3, 1.0]
+
+[animations.window_close]
+zoom_ratio = 0.8
+end_opacity = 0.0
+opacity_easing = "linear"
+```
+
+Axis gaps override the corresponding shared inner or outer gap. A configured `gaps_single` overrides both outer axes for a single tile. Cursor sizes range from 8 to 128. The cursor theme must be installed. Cursor and gap settings reload with Super+Shift+R; already running apps may keep their own cursor appearance.
+
+`new_is_master = true` inserts new windows at the first tile; `false` appends them, preserving the existing tile order. This affects new windows and does not reorder existing ones. Num Lock applies when a keyboard is added and when the setting changes on reload.
+
+`zoom_ratio` ranges from 0.05 to 1.5 and overrides the scale for zoom, pop, scale, slide-zoom, and expand. Opening `initial_opacity` and closing `end_opacity` range from 0 to 1. Opaque slide and scale styles keep their opacity. `easing` controls geometry; `opacity_easing` controls fading independently and accepts the same named or Bézier curves. Both share the event duration. Omit `opacity_easing` to use the movement curve. These options also work in per-app animation rules.
+
+## Keyboard volume controls
+
+The standard keyboard volume keys and wheels that emit XF86 audio keys work without Super. Volume changes in 5% steps with a 100% maximum. Mute toggles the default output. PipeWire and WirePlumber must be running. Customize the actions in the existing keys section:
+
+```toml
+[keys]
+"XF86AudioRaiseVolume" = "exec:wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
+"XF86AudioLowerVolume" = "exec:wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+"XF86AudioMute" = "exec:wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+```
+
+A wheel exposing a vendor-specific USB event instead of standard volume keys needs device-specific mapping. The compositor cannot change hardware DPI through these bindings.

@@ -233,7 +233,7 @@ bool layer_effects_frame(struct server *server, struct wlr_output *output, uint6
 			continue;
 		}
 		double progress = animation_progress(&layer->opening, now);
-		layer->opacity = opacity_mix(0.18f, 1, progress);
+		layer->opacity = opacity_mix(layer->opening.initial_opacity, 1, animation_opacity_progress(&layer->opening, now));
 		layer->offset_x = lround(layer->open_dx * (1 - progress));
 		layer->offset_y = lround(layer->open_dy * (1 - progress));
 		wlr_scene_node_set_position(&layer->tree->node, layer->x + layer->offset_x, layer->y + layer->offset_y);
@@ -257,7 +257,7 @@ static void handle_map(struct wl_listener *listener, void *data) {
 		layer->offset_x = layer->open_dx;
 		layer->offset_y = layer->open_dy;
 		wlr_scene_node_set_position(&layer->tree->node, layer->x + layer->offset_x, layer->y + layer->offset_y);
-		layer->opacity = layer->opening.duration != 0 ? 0.18f : 1;
+		layer->opacity = layer->opening.duration != 0 ? settings->initial_opacity : 1;
 		wlr_scene_node_for_each_buffer(&layer->content->node, launcher_buffer_opacity, &layer->opacity);
 		effects_schedule(layer->surface->output);
 	}
