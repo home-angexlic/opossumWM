@@ -52,6 +52,7 @@ struct view {
 	struct appearance visual, from;
 	float focus_mix, focus_start, focus_target, opacity;
 	bool revealing;
+	bool workspace_motion;
 	enum animation_event reveal_event;
 	int reveal_x, reveal_y;
 	struct wlr_output *output;
@@ -484,10 +485,11 @@ static void contain_workspace_slide(struct view *view, struct appearance visual,
 	wlr_output_layout_get_box(server->output_layout, view->output, &bounds);
 	int width = (int)lround(visual.box.width * visual.scale);
 	int height = (int)lround(visual.box.height * visual.scale);
-	int left = clamp(visual.box.x - bounds.x, 0, INT_MAX);
-	int top = clamp(visual.box.y - bounds.y, 0, INT_MAX);
-	int right = clamp(bounds.x + bounds.width - visual.box.x - width, 0, INT_MAX);
-	int bottom = clamp(bounds.y + bounds.height - visual.box.y - height, 0, INT_MAX);
+	int margin = server->config.effects.border_size + (view->floating && server->config.effects.shadows ? server->config.effects.shadow_size : 0);
+	int left = clamp(visual.box.x - bounds.x - margin, 0, INT_MAX);
+	int top = clamp(visual.box.y - bounds.y - margin, 0, INT_MAX);
+	int right = clamp(bounds.x + bounds.width - visual.box.x - width - margin, 0, INT_MAX);
+	int bottom = clamp(bounds.y + bounds.height - visual.box.y - height - margin, 0, INT_MAX);
 	const struct animation_settings *settings = &server->config.effects.animations[ANIM_WORKSPACE];
 	if (settings->curve == CURVE_SPRING || settings->curve == CURVE_BEZIER || settings->style == STYLE_POP) {
 		/* Curves with overshoot need room on both sides of the target. */
@@ -518,6 +520,7 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 		event = view->reveal_event;
 	}
 	struct animation_settings resolved = view_animation(view, event);
+	if (event == ANIM_WORKSPACE && resolved.zoom_ratio > 1) { resolved.zoom_ratio = 1; }
 	const struct animation_settings *settings = &resolved;
 	if (!visible(view) || !changed || server->drag_view == view ||
 			server->split_drag_output == view->output || settings->duration_ms == 0) {
@@ -554,6 +557,7 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 		view->from.box.y += dy;
 	}
 	view->revealing = false;
+	view->workspace_motion = event == ANIM_WORKSPACE;
 	animation_start(&view->motion, animation_now(), settings);
 	if (revealing && settings->style == STYLE_POP && settings->curve == CURVE_EASE_OUT) {
 		view->motion.curve = CURVE_POP;
@@ -580,6 +584,7 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 		if (view->motion.duration != 0) {
 			double opacity_progress = animation_opacity_progress(&view->motion, now);
 			double progress = animation_progress(&view->motion, now);
+			if (view->workspace_motion) { progress = fmax(0, fmin(1, progress)); }
 			/* A scale overshoot can cross into another output beside the tile. */
 			if (progress > 1 && view->from.scale < 1 && wl_list_length(&server->outputs) > 1) {
 				progress = 1;
@@ -1335,6 +1340,7 @@ static void animate_hide(struct view *view, enum animation_event event) {
 	if (visible(view)) {
 		struct server *server = view->server;
 		struct animation_settings resolved = view_animation(view, event);
+	if (event == ANIM_WORKSPACE && resolved.zoom_ratio > 1) { resolved.zoom_ratio = 1; }
 		const struct animation_settings *settings = &resolved;
 		int dx, dy;
 		animation_offset(settings, 0, 48, &dx, &dy);
