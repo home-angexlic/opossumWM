@@ -46,20 +46,53 @@ shadow_size = 14
 shadow_color = "#00000080"
 # rounding = 10                # Requires opossumwm-fx
 
-[animations.window]
-style = "zoom"                # zoom, pop, scale, slide, fade, slide-fade, slide-zoom, expand
+# Window opening and closing have separate controls.
+# Styles: zoom, pop, scale, slide, fade, slide-fade, slide-zoom, expand.
+# Easing: ease-out, linear, spring, bounce, or [x1, y1, x2, y2].
+[animations.window_open]
+enabled = true
+style = "zoom"
 duration_ms = 220
-# zoom_ratio = 0.78
-# initial_opacity = 0.18
-# end_opacity = 0.0
-# opacity_easing = [0.16, 1.0, 0.3, 1.0]
+speed = 1.0
 easing = "ease-out"
-# easing = [0.16, 1.0, 0.3, 1.0]  # Cubic Bezier
+initial_opacity = 0.18
+# zoom_ratio = 0.78            # Override the style's starting scale.
+# direction = "up"             # Applies to sliding styles.
+# distance = 48
+# opacity_easing = [0.16, 1.0, 0.3, 1.0]
+# stiffness = 100              # Spring easing only.
+# damping = 6
 
+[animations.window_close]
+enabled = true
+style = "zoom"
+duration_ms = 220
+speed = 1.0
+easing = "ease-out"
+end_opacity = 0.0
+# zoom_ratio = 0.78            # Override the style's closing scale.
+# direction = "down"
+# distance = 48
+# opacity_easing = "linear"
+# stiffness = 100
+# damping = 6
+
+# Workspace switching uses its own effect, duration, and curve.
+# Styles: slide, fade, zoom, pop, scale, slide-fade, slide-zoom.
 [animations.workspace]
-style = "slide"               # slide, fade, zoom, pop, scale, slide-fade, slide-zoom
+enabled = true
+style = "slide"
 duration_ms = 250
+speed = 1.0
+easing = "ease-out"
+direction = "auto"
 distance = 112
+# zoom_ratio = 0.9             # Scaling styles only; workspaces cap this at 1.
+# initial_opacity = 0.18       # Fading styles only.
+# end_opacity = 0.0
+# opacity_easing = "linear"
+# stiffness = 100
+# damping = 6
 
 # Optional dialog effects, independent of ordinary windows.
 # [animations.dialog_open]
