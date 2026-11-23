@@ -27,19 +27,27 @@ WAYLAND_DISPLAY=wayland-N wayland-info
 2. Send the focused terminal to workspace 2 with Super+Shift+2. Switch with Super+2, type in that terminal, and return with Super+1.
 3. Toggle floating with Super+V. Hold Super and drag the window with either mouse button to move or resize it. Toggle fullscreen with Super+F and restore the window.
 4. Press Super+Shift+S to stash the focused window. Super+S shows and hides it.
-5. For nested output testing, start with `--outputs 2`. Close one host window and check that its clients relocate to the remaining output.
+5. For nested output testing, start with `--outputs 2`. Put a window on each output. Change workspaces on one with Super+1–9 or Waybar and verify that the other stays on its current workspace. Close one host window and check that its visible clients relocate to the active workspace on the remaining output.
 
 ## Automated Arch smoke test
 
 The test runs a separate Weston parent under Xvfb. opossumWM and its clients communicate over Wayland. Install the optional test tools on Arch and pass the built binary to the script.
 
 ```sh
-sudo pacman -Syu --needed weston xorg-server-xvfb xorg-xauth xorg-xwd xdotool python ttf-dejavu wayland-utils wl-clipboard
-xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
-  timeout 45 ./tests/nested-smoke.sh ./build/opossumwm
+sudo pacman -Syu --needed weston xorg-server-xvfb xorg-xauth xorg-xwd xdotool python ttf-dejavu wayland-utils wl-clipboard waybar grim
+dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  timeout 100 ./tests/nested-smoke.sh ./build/opossumwm
 ```
 
-Passed on Arch Linux x86_64 with wlroots 0.20.2 and Pixman. The test reads rendered pixels from two Foot clients. It checks the three layouts, workspace focus, tile movement and resizing, fullscreen, maximize, floating drag, and the scratchpad. It also closes a nested output and checks that a client enters the remaining output, opens and dismisses a Weston XDG popup, checks clipboard transfer, and verifies socket cleanup on exit, SIGTERM, and parent disconnect. The same checks passed with AddressSanitizer and UndefinedBehaviorSanitizer. Leak detection was disabled for that run.
+The test reads rendered pixels and Wayland events from Foot clients. It checks Foot windows with outlines and no client title bars, live gradient colors and direction changes, per-app decoration rules, the three layouts, hover focus, promotion to master, master counts from zero to two, workspace focus, tile movement and resizing, fullscreen, maximize, floating drag, and the scratchpad. A second nested compositor verifies keyboard monitor focus, window placement by output rule, workspace switching, local Waybar clicks, and window migration to the active workspace of the surviving monitor. The suite also checks XDG popup dismissal, clipboard transfer, and socket cleanup on exit, SIGTERM, and parent disconnect.
+
+## Visual effects checks
+
+The same smoke script captures the nested output during a linear animation. It checks opening and closing opacity, typing before the opening transition finishes, workspace slide, an intermediate resize position, a floating shadow, and idle frame scheduling after the final transition. It first runs the window-management checks with effects disabled so their pixel assertions remain exact.
+
+The script also checks display-free config validation, first-launch example creation, a per-event opening style, rule-based workspace and geometry, custom key and mouse commands, and live theme changes. It checks that a rejected reload leaves the current border colors and shortcuts active.
+
+SceneFX 0.5 is built separately and needs a DRM render device. On supported hardware, launch `opossumwm-fx --nested --blur --startup foot`, open another terminal, float it, and move it over the tiled terminal. Check that the background softens only beneath the floating window and that the corners expose the scene underneath. Include parent-window resizing in this test. This rendering check needs hardware.
 
 ## Direct session
 
@@ -50,3 +58,40 @@ dbus-run-session -- ./build/opossumwm --tty --startup foot
 ```
 
 This mode needs access to the active session and DRM devices. On Arch, a normal logind session supplies seat access. Exit with Super+Shift+Escape. If input or rendering fails, switch back to another VT and terminate opossumWM from there. Direct DRM and GPU rendering require verification on a physical system.
+
+The standard GLES2 build offers explicit DRM synchronization when the renderer and display backend both support it. Look for `Enabled explicit DRM synchronization` in the compositor log. Test typing and screen sharing in a GPU-accelerated app on the affected system. Open and move windows across workspaces during the test. Close and outgoing workspace animations can retain a completed, synchronized GPU frame within the snapshot budget. If a frame is not ready, the compositor skips that snapshot without blocking input.
+
+## Desktop integration smoke test
+
+The desktop test uses an isolated D-Bus session and a Weston parent under Xvfb. It exercises real Waybar workspace buttons, Rofi keyboard focus, Mako notifications, swaybg, Grim and Slurp, and Swayidle and Swaylock. It verifies that a crashed locker leaves the desktop blank and blocks shortcuts. Install the tools from [desktop setup](desktop.md) and the nested test dependencies above.
+
+```sh
+dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  timeout 100 ./tests/desktop-smoke.sh ./build/opossumwm
+```
+
+Set `OPOSSUM_TEST_XWAYLAND=1` to test an installed XWayland server with XTerm. Set `OPOSSUM_TEST_PORTAL=1` to select monitors and windows through the packaged Rofi chooser and verify their ScreenCast streams. The window test checks that an overlapping window stays private, verifies capture on another workspace, and checks that closing the window or locking the session ends sharing. The test uses a native PipeWire consumer and requires `python-gobject`, `libpipewire`, a C compiler, `pkgconf`, PipeWire, WirePlumber, Rofi, and [xdg-desktop-portal-wlr 0.9.0 or later](desktop.md#screen-sharing-and-portals). Set `OPOSSUM_TEST_PORTAL_BACKEND` to the absolute path of a locally built backend to test it inside the isolated D-Bus session.
+
+Use the installed compositor for the default desktop test. It checks startup with a fresh user config, the missing-font diagnostic, the Rofi launcher from the Waybar button and keyboard shortcut, keyboard layout and repeat, and live fractional scaling.
+
+```sh
+dbus-run-session -- xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  bash tests/session-smoke.sh /usr/bin/opossumwm
+```
+
+The desktop and original nested tests passed on Arch Linux with Pixman, including runs with AddressSanitizer and UndefinedBehaviorSanitizer. A disposable test account was also used to verify Swaylock's PAM unlock and return of application focus. The physical session and display-manager login still need hardware checks.
+
+## Animation rules, monitor discovery, and pointer capture
+
+After a Meson build, run `meson test -C build --print-errorlogs` for cubic Bézier endpoint, inversion, and overshoot checks, plus animation-rule inheritance and command-line precedence. `tests/animation-config.sh build/opossumwm` checks valid effect configurations and rejects malformed curves.
+
+With the existing nested-test dependencies installed, these tests exercise pixels and protocol behavior.
+
+```sh
+xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  tests/animation-rules-smoke.sh ./build/opossumwm
+xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  tests/pointer-smoke.sh ./build/opossumwm ./build/pointer-test
+```
+
+The pointer test checks locked motion, scaled unlock cursor hints, and confinement-region changes. The installed-session test also checks that `--list-outputs` produces valid TOML and that regular and primary selections survive their original owners exiting. These nested tests do not replace FPS game and mixed-refresh testing on physical hardware.

@@ -1,0 +1,73 @@
+# opossumWM — edit this file and press Super+Shift+R.
+# Full reference: docs/configuration.md
+# Optional extra files, loaded before this file:
+# include = ["keys.toml", "rules.toml", "monitors.toml"]
+
+[general]
+layout = "dwindle"
+gaps_inner = 8
+gaps_outer = 8
+focus = "pointer"
+fullscreen_confine = true
+# gaps_single = 4
+
+[theme]
+background = "#0E131B"
+
+[decoration]
+border_size = 2
+gradient = "none"              # none, horizontal, vertical
+active_border = "#80ADF7"
+active_border_end = "#CC87F7"
+inactive_border = "#3D4D6E"
+inactive_border_end = "#5E4778"
+active_opacity = 1.0
+inactive_opacity = 1.0
+shadows = true
+shadow_size = 14
+shadow_color = "#00000080"
+# rounding = 10                # Requires opossumwm-fx
+
+[animations.window]
+style = "zoom"                # zoom, pop, scale, slide, fade, slide-fade, slide-zoom, expand
+duration_ms = 220
+easing = "ease-out"
+# easing = [0.16, 1.0, 0.3, 1.0]  # Cubic Bezier
+
+[animations.workspace]
+style = "slide"               # slide, fade, zoom, pop, scale, slide-fade, slide-zoom
+duration_ms = 250
+distance = 112
+
+# Optional dialog effects, independent of ordinary windows.
+# [animations.dialog_open]
+# style = "slide-zoom"
+# duration_ms = 180
+# [animations.dialog_close]
+# style = "fade"
+# duration_ms = 140
+
+# Optional mouse acceleration. Raw game deltas remain unaccelerated.
+# [pointer]
+# accel_profile = "flat"       # default, flat, adaptive
+# accel_speed = 0.0            # -1.0 .. 1.0
+
+# Optional shortcuts. Unspecified shortcuts keep their defaults.
+# [keys]
+# "Super+Return" = "exec:kitty"
+
+# Optional app rule.
+# [[rules]]
+# app_id = "my.app"
+# floating = true
+# dialog = true
+# [rules.animations]
+# window_open = { style = "slide-zoom", duration_ms = 180 }
+# window_close = { style = "fade", duration_ms = 140 }
+
+# Optional monitor. Run opossumwm --list-outputs for names, modes and TOML.
+# [outputs."DP-1"]
+# mode = "1920x1080@165"
+# scale = 1.0
+# x = 0
+# y = 0

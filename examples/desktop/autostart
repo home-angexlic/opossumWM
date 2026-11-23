@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+desktop_dir=$(dirname -- "$0")
+case "${XDG_CONFIG_HOME:-}" in
+    /*) config_dir=$XDG_CONFIG_HOME ;;
+    *)  config_dir=$HOME/.config ;;
+esac
+
+if [ "${1:-}" = --direct ]; then
+    if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] &&
+       [ -S "$XDG_RUNTIME_DIR/bus" ]; then
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+        export DBUS_SESSION_BUS_ADDRESS
+    fi
+    if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-update-activation-environment >/dev/null; then
+        if dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE "DISPLAY=${DISPLAY:-}" &&
+           command -v systemctl >/dev/null; then
+            # A portal already running from another login keeps its old desktop and display.
+            for portal in xdg-desktop-portal-wlr.service xdg-desktop-portal.service; do
+                if systemctl --user --quiet is-active "$portal"; then
+                    systemctl --user try-restart "$portal"
+                fi
+            done
+        fi
+    fi
+    # Register the desktop authentication agent in this login session.
+    agent=${OPOSSUMWM_POLKIT_AGENT-/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1}
+    if [ "$agent" != none ] && [ -x "$agent" ]; then
+        "$agent" &
+    fi
+    if [ -x "$config_dir/opossumwm/autostart" ]; then
+        exec "$config_dir/opossumwm/autostart"
+    fi
+fi
+
+if command -v waybar >/dev/null; then
+    set -- waybar
+    if [ ! -r "$config_dir/waybar/config" ] && [ ! -r "$config_dir/waybar/config.jsonc" ]; then
+        set -- "$@" -c "$desktop_dir/waybar.jsonc"
+    fi
+    "$@" &
+fi
+if command -v mako >/dev/null; then
+    mako &
+fi
+exec opossumwm --terminal

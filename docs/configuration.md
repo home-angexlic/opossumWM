@@ -1,0 +1,272 @@
+# Configuration
+
+opossumWM reads `$XDG_CONFIG_HOME/opossumwm/config.toml`, or `~/.config/opossumwm/config.toml` when `XDG_CONFIG_HOME` is unset. The first launch creates a commented example at that path if it is missing. You can also start a session with `opossumwm --nested --config /path/to/config.toml`.
+
+```sh
+opossumwm --check-config
+opossumwm --check-config --config /path/to/config.toml
+```
+
+Validation exits without opening a display or running commands. It reports the file, line, and setting when possible. An absent default file uses the built-in defaults. An explicitly selected file must exist.
+
+Save your edits and press **Super+Shift+R** in opossumWM to reload. You can also send `kill -HUP PID` to the opossumWM process from the host. If validation fails, the session keeps its previous settings and reports the error in the terminal that started it. A successful reload settles in-flight animations, then applies the new settings. Effect options supplied on the command line take precedence on startup and reload.
+
+## Splitting files
+
+Place `include` at the top of the main file. Relative paths are resolved from that file's directory. Each fragment uses the same TOML format and can contain any supported section except `include`. Later fragments take precedence, followed by the main file. Window rule arrays are read in order across the files.
+
+```toml
+include = ["theme.toml", "keys.toml", "animations.toml", "rules.toml"]
+
+[general]
+layout = "dwindle"
+gaps_inner = 6
+gaps_outer = 10
+gaps_single = 4
+focus = "pointer"
+master_count = 1
+client_titlebars = false
+
+[workspaces]
+"2" = "master"
+"3" = "monocle"
+```
+
+Gaps are in logical pixels, from 0 to 256. By default, moving the pointer onto a window gives it keyboard focus. Set `focus = "click"` to use click-to-focus. The keyboard focus shortcuts work in either mode. Set `client_titlebars = true` to request app-drawn title bars from Wayland clients that support xdg-decoration. The default hides title bars for those clients. Custom headers and clients without xdg-decoration control their own appearance. The configured layout is the initial layout for that workspace number on every monitor. A changed default applies to that number on every monitor on reload. Super+Space changes the layout of the selected monitor's active workspace. That choice survives reload while its configured default stays the same.
+
+`master_count` sets the starting count for every workspace, from 0 to 32. In master-stack, **Super+I** adds a master tile and **Super+O** removes one on the selected monitor's active workspace. With a count of zero, the stack fills the width. When all tiles fit in the master column, that column fills the width. The shortcut changes survive reload while the configured default stays the same.
+
+Use `gaps_single` to set the outer gap when a workspace has one tiled window. Omitting it uses `gaps_outer`. Managed floating and maximized windows use `gaps_outer`.
+
+## Colors and effects
+
+```toml
+[theme]
+preset = "dark"
+background = "#1E1E2E"
+accent = "#89B4FA"
+
+[decoration]
+border_size = 2
+gradient = "horizontal"
+active_border_end = "#CC87F7"
+inactive_border_end = "#5E4778"
+rounding = 10
+inactive_border = "#45475A"
+active_opacity = 1.0
+inactive_opacity = 0.95
+shadows = true
+shadow_size = 14
+shadow_softness = 1.0
+shadow_color = [0.0, 0.0, 0.0, 0.5]
+```
+
+Colors accept `#RRGGBB`, `#RRGGBBAA`, and `[red, green, blue, alpha]` with channels from 0 to 1. The accent supplies the active border color. Set `decoration.active_border` to override it. To switch presets, choose `dark`, `light`, `low-effects`, `visual-effects`, `vibrant`, or `graphite` and reload. `graphite` uses warm gradient outlines, fully opaque windows, and short fades and layout transitions. `vibrant` enables cyan-to-violet focused outlines, pop opening and closing, and zoom for the scratchpad. Explicit settings override presets. `low-effects` disables decorations, shadows, and animations and uses full window opacity. `visual-effects` enables blur on SceneFX.
+
+Windows are opaque by default. Set `inactive_opacity` below 1 if you want to dim unfocused windows.
+
+Use `theme.background_enabled` for the background, `decoration.enabled` for borders and rounding, and `decoration.shadows` for floating-window shadows. Set `border_size` from 0 to 20. The default is two pixels. Set it to zero to hide window outlines. Choose `none`, `horizontal`, or `vertical` for `gradient`. Gradients blend from the border color to its corresponding `_end` color left to right or top to bottom. Gradients use square outlines in both builds. SceneFX supports rounded solid outlines. Set `rounding` and `shadow_size` from 0 to 64. `shadow_softness` ranges from 0.25 to 2.0. Rounding requires `opossumwm-fx`.
+
+```toml
+[blur]
+enabled = true
+radius = 6
+passes = 2
+strength = 0.85
+noise = 0.0
+brightness = 1.0
+saturation = 1.0
+```
+
+Blur applies behind floating windows on SceneFX. Radius ranges from 1 to 30, passes from 1 to 4, strength and noise from 0 to 1, and brightness and saturation from 0 to 2. The standard renderer accepts the same file and skips GPU blur. Applications retain their own theme settings.
+
+## Animations
+
+By default, windows zoom in and out over 220 ms, and workspace switches slide over 250 ms. Workspace slides move existing windows at their normal opacity and size. On multi-monitor layouts, slides stay within the output bounds.
+
+```toml
+[animations.window]
+style = "zoom"
+duration_ms = 220
+easing = "ease-out"
+
+[animations.workspace]
+style = "slide"
+direction = "auto"
+distance = 140
+duration_ms = 260
+```
+
+| Setting | Values |
+| --- | --- |
+| `duration_ms` | Integer from 0 to 2000. Focus defaults to half the common duration. |
+| `easing` | `ease-out`, `linear`, `spring`, `bounce`. `ease_out_cubic` is an alias for `ease-out`. |
+| `speed` | 0.25 to 4. A speed of 2 halves the duration. |
+| `stiffness`, `damping` | Spring curve parameters. Stiffness ranges from 1 to 900 and damping from 1 to 30. |
+| `enabled` | `true` or `false`. Global `false` disables all events. |
+
+Use `window` for shared opening and closing settings. A `window_open` or `window_close` table overrides individual fields for that event. Window effects support `slide`, `fade`, `zoom`, `pop`, `scale`, `slide-fade`, `slide-zoom`, and `expand`. Workspace effects support all of these except `expand`. Other event tables are `window_move`, `window_resize`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. For slides, choose a `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. For a slide, set `distance` from 0 to 512 logical pixels in the event table. Zero chooses the event’s default distance. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
+
+```toml
+[animations.launcher_open]
+style = "slide"
+direction = "down"
+duration_ms = 180
+
+[animations.launcher_close]
+style = "fade"
+duration_ms = 120
+```
+
+Window opening, closing, and the scratchpad also accept `zoom`, `pop`, and `scale`. Zoom fades in while growing from 78% of the final size. Pop grows from 69% and overshoots before settling with the default easing. Scale starts at half size and uses the window's configured opacity while growing. Zoom and pop shrink and fade out when closing. Scale shrinks without fading. They scale around the center and work with the standard renderer.
+
+```toml
+[animations]
+window_open = "pop"
+window_close = "zoom"
+scratchpad = "scale"
+```
+
+## Keyboard and mouse
+
+```toml
+[keys]
+"Super+Return" = "exec:kitty"
+"Super+D" = "launcher"
+"Super+Shift+Q" = "close"
+"Super+Q" = "none"
+"Super+Ctrl+2" = "workspace:2"
+
+[mouse]
+"Alt+left" = "drag"
+"Super+left" = "none"
+```
+
+Use `Super`, `Shift`, `Ctrl`, and `Alt` with XKB key names such as `Return`, `space`, or `Left`. Mouse buttons are `left`, `right`, `middle`, `back`, and `forward`. Unspecified shortcuts retain their defaults. `none` removes an inherited shortcut. `exec:COMMAND` runs through `/bin/sh` on the compositor's Wayland display. The `launcher` action starts Rofi with its own configuration. Use an `exec:` binding to change the launcher command.
+
+
+Other actions are `terminal`, `focus-next`, `close`, `cycle-layout`, `toggle-floating`, `fullscreen`, `maximize`, `scratchpad`, `store-scratchpad`, `keyboard-next`, `quit`, and `reload`. Use `workspace:1` through `workspace:9` to switch workspaces on the monitor under the pointer, or on the monitor selected with `focus-monitor-prev` or `focus-monitor-next` until the next pointer movement or click. Use `send:1` through `send:9` to move the focused window to a workspace on its current monitor. `promote-to-master` places the focused tile first in dwindle or master-stack. `master-count-increase` and `master-count-decrease` change the master count. Use `focus:left`, `move:left`, or `resize:left` with any of the four directions. `drag` moves floating windows and detaches tiles at 70% of their tiled size on the first drag, subject to client size hints. On release, a dragged tile rejoins the layout near the pointer. An already-floating window stays floating. A drop goes to the active workspace of the monitor under the pointer. Use a `workspace:1` through `workspace:9` key binding during a move to carry the window to that workspace. `drag-resize` adjusts the main split from inside either tile or from the divider in dwindle or master-stack. It also resizes floating windows. The default binding is Super+right-drag.
+
+Use XKB layout names separated by commas and press **Super+Shift+Space** to cycle. Keys without a shortcut in the current layout can still use the first layout's shortcuts. The optional `variant` and `options` strings use XKB names. `repeat_rate` is repeats per second from 0 to 100, where 0 disables repeat. `repeat_delay` is the delay in milliseconds from 0 to 5000.
+
+```toml
+[keyboard]
+layout = "us,pl"
+repeat_rate = 25
+repeat_delay = 600
+
+[touchpad]
+tap_to_click = true
+natural_scroll = true
+```
+
+Keyboard and supported libinput touchpad settings apply on reload. Leave touchpad settings unset to use the device defaults. In a nested session, the parent desktop controls the physical touchpad.
+
+## Application rules
+
+```toml
+[[rules]]
+app_id = "kitty"
+output = "DP-2"
+border = false
+allow_fullscreen = false
+floating = true
+workspace = 2
+width = 720
+height = 480
+x = 40
+y = 60
+opacity = 0.94
+```
+
+Match an XDG app ID or an XWayland window class with `app_id`. Match a title with `title`. Matches are case-sensitive and accept shell patterns such as `proof.*`. If you set both, both must match. Later matching rules override individual fields. Set `output` to an exact monitor name from `wayland-info`. A window opens on that monitor's active workspace unless you also set `workspace` to a specific number. If the output is unavailable, the window uses its usual monitor. Width, height, `x`, and `y` apply to floating windows. Size or position fields imply floating unless a matching rule gives an explicit `floating` setting. Positions are relative to the output's origin and are clamped to the visible area. Placement applies as windows map. Reloading reapplies opacity, `border`, and `titlebar` to existing windows. Set `border = false` to keep an app borderless when borders are enabled. Set `titlebar = true` to request an app-drawn title bar for a compatible Wayland app.
+
+`allow_fullscreen = false` declines fullscreen requests from a matching app, including when it opens. The Steam client defaults to declining app-requested fullscreen. Set `allow_fullscreen = true` in a matching Steam rule to opt in. Dialogs open floating above regular windows and decline app-requested fullscreen and maximize. Use `dialog = true` in a matching rule for an app that labels its pop-up as a regular window. Super+F still lets you switch the focused window into fullscreen. Maximized windows use the work area inside `gaps_outer`.
+
+## Outputs
+
+```toml
+[outputs."DP-1"]
+mode = "1920x1080@60"
+scale = 1.0
+x = 0
+y = 0
+
+[outputs."HDMI-A-1"]
+mode = "preferred"
+rotation = 90
+scale = 1.0
+x = 1920
+y = 0
+```
+
+Run `opossumwm --list-outputs` inside your session for connector names, advertised modes, current refresh rates, positions, scales, and copyable TOML. This is a read-only command. `--outputs N` still creates N nested output windows. Position, scale and rotation apply on reload with Super+Shift+R. Set `rotation` to 0, 90, 180 or 270 degrees. Coordinates are logical pixels after scaling and rotation. Use `mode = "preferred"`, a size such as `"2560x1440"`, or a size and refresh rate such as `"2560x1440@144"`. Whole-Hz requests match the closest advertised rate within half a hertz. A fractional rate such as `"1920x1080@59.94"` matches that rate in millihertz. With no position set, opossumWM places the output automatically. The existing `width`, `height`, and optional `refresh_mhz` fields also work. With no refresh specified, the compositor chooses the fastest available mode at that size. Physical mode changes apply on reload if the backend accepts them. An unavailable mode uses the preferred mode at startup and preserves the current mode during reload. Removing the configured scale returns it to 1. For nested outputs, configure the initial window size at startup and let the parent compositor handle later resizes and refresh timing.
+
+### Fullscreen cursor confinement
+
+The focused fullscreen window keeps the pointer on its monitor. Hold **Super** while moving the mouse to cross to another monitor, or set `fullscreen_confine = false` under `[general]` to disable the compositor’s fullscreen confinement. Games can still request pointer lock through the Wayland pointer-constraints protocol. Fullscreen buffers that stay smaller than the output are scaled to fit, preserving aspect ratio.
+
+## Replace an older config
+
+The package ships the concise example at `/usr/share/opossumwm/config.toml`. To use it in an existing installation, back up your current file before copying it.
+
+```sh
+cp ~/.config/opossumwm/config.toml ~/.config/opossumwm/config.toml.backup
+cp /usr/share/opossumwm/config.toml ~/.config/opossumwm/config.toml
+opossumwm --check-config
+```
+
+Press Super+Shift+R after validation. Copy any monitor, keyboard, or app rules you want to keep from the backup.
+
+## Additional animation controls
+
+`slide` moves without fading. `slide-fade` combines movement and opacity. `slide-zoom` also grows from 92% size. `expand` fades from 110% down to normal size when opening and expands on closing. These effects use the existing frame scheduler and bounded close snapshots. They add no background timer or renderer dependency.
+
+Set `easing` to a curve name or four cubic Bézier control coordinates. The x coordinates must be between 0 and 1. The y coordinates can range from -2 to 3 for deliberate overshoot. The final frame always settles at the exact target.
+
+```toml
+[animations.window]
+style = "slide-zoom"
+easing = [0.16, 1.0, 0.3, 1.0]
+duration_ms = 260
+
+[animations.workspace]
+style = "slide-fade"
+direction = "left"
+distance = 140
+easing = [0.22, 1.0, 0.36, 1.0]
+duration_ms = 300
+
+[animations.dialog_open]
+style = "pop"
+duration_ms = 190
+
+[animations.dialog_close]
+style = "fade"
+duration_ms = 140
+```
+
+Dialogs inherit normal window effects unless their event is configured. Animation rules use the same app ID and title glob matching as placement rules. A matching rule overrides only the events it names. For the same event, the last matching rule wins and unspecified fields inherit the global configuration. Shared `window` overrides affect opening and closing, including dialogs unless a dialog event is explicit. Workspace transitions always use the global workspace settings. Global event disabling and command-line overrides take precedence.
+
+```toml
+[[rules]]
+app_id = "foot"
+[rules.animations]
+window_open = { style = "slide-zoom", duration_ms = 240 }
+window_close = { style = "fade", duration_ms = 160 }
+
+[[rules]]
+app_id = "my.game"
+[rules.animations]
+enabled = false
+```
+
+## Mouse acceleration
+
+```toml
+[pointer]
+accel_profile = "flat"
+accel_speed = 0.0
+```
+
+Profiles are `default`, `flat`, and `adaptive`. Speed ranges from -1 to 1. Unspecified settings use the device driver's defaults, including after a config entry is removed and reloaded. These settings apply to supported libinput mice. Touchpads keep their separate settings. Relative-pointer clients receive both accelerated and raw deltas, so games can choose raw input independently. Pointer lock freezes the compositor cursor while preserving relative motion. Confinement updates and unlock cursor hints respect surface scaling. Hold Super to leave capture. Physical GPU performance, mixed-refresh timing, and FPS game behavior still need testing on real hardware.

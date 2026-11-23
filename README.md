@@ -2,7 +2,7 @@
 
 A lightweight, configurable Wayland compositor for Arch Linux. Configure tiling, monitors, colors, animations, and shortcuts in TOML.
 
-[Source branch](https://github.com/home-angexlic/opossumWM/tree/release/opossumwm-0.1.0) · [Install](#install) · [Features](#features) · [Shortcuts](#shortcuts) · [Configuration](#configuration) · [Documentation](#documentation)
+[Install](#install) · [Features](#features) · [Shortcuts](#shortcuts) · [Configuration](#configuration) · [Documentation](#documentation)
 
 ## Install
 
@@ -41,7 +41,7 @@ makepkg -si
 - **Tiling and window controls.** Dwindle, master-stack, and monocle layouts with adjustable gaps and master count. Drag tiles, float windows, or tuck one away in the scratchpad.
 - **Independent monitors.** Nine workspaces per monitor with remembered layout and focus. Configure each connector’s resolution, refresh rate, position, scale, and rotation. Discover connected monitors with `opossumwm --list-outputs`.
 - **Editable appearance.** Set background and border colors, gradients, shadows, opacity, and animation timing directly. Choose window and workspace effects, per-app animation rules, dialog effects, and cubic Bézier easing. The optional `opossumwm-fx` build adds GPU rounding and blur through SceneFX.
-- **Desktop integration.** Foot, Waybar, Rofi, Mako, clipboard persistence, and a PolicyKit agent for direct sessions. Optional XWayland supports X11 applications. Monitor and window sharing use PipeWire and `xdg-desktop-portal-wlr` 0.9.0 or newer. [Desktop setup](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md)
+- **Desktop integration.** Foot, Waybar, Rofi, Mako, clipboard persistence, and a PolicyKit agent for direct sessions. Optional XWayland supports X11 applications. Monitor and window sharing use PipeWire and `xdg-desktop-portal-wlr` 0.9.0 or newer. [Desktop setup](docs/desktop.md)
 
 ## Shortcuts
 
@@ -94,7 +94,7 @@ Super is the Windows key on most keyboards. Workspaces use the number row. In mo
 
 ## Configuration
 
-The first launch creates `~/.config/opossumwm/config.toml` or the equivalent under `$XDG_CONFIG_HOME`. Edit the existing sections and press **Super+Shift+R** to reload. Use `opossumwm --check-config` to validate your settings. [Configuration reference](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/configuration.md) · [Example TOML](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/examples/config.toml)
+The first launch creates `~/.config/opossumwm/config.toml` or the equivalent under `$XDG_CONFIG_HOME`. Edit the existing sections and press **Super+Shift+R** to reload. Use `opossumwm --check-config` to validate your settings. [Configuration reference](docs/configuration.md) · [Example TOML](examples/config.toml)
 
 ```toml
 [theme]
@@ -121,18 +121,18 @@ meson compile -C build
 ./build/opossumwm --nested --startup foot
 ```
 
-Use `WLR_RENDERER=pixman` if renderer initialization fails. To build `opossumwm-fx`, install `scenefx` and configure Meson with `-Dscenefx=enabled`. SceneFX needs a DRM render device with OpenGL ES support. [Testing and hardware coverage](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/testing.md)
+Use `WLR_RENDERER=pixman` if renderer initialization fails. To build `opossumwm-fx`, install `scenefx` and configure Meson with `-Dscenefx=enabled`. SceneFX needs a DRM render device with OpenGL ES support. [Testing and hardware coverage](docs/testing.md)
 
 </details>
 
 ## Documentation
 
-- [Configuration reference](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/configuration.md)
-- [Desktop setup, portals, and screen sharing](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/desktop.md)
-- [Build and test guide](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/testing.md)
-- [Architecture](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/architecture.md)
-- [Performance notes](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/performance.md)
-- [Roadmap](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/docs/roadmap.md)
-- [Arch package recipe](https://github.com/home-angexlic/opossumWM/blob/release/opossumwm-0.1.0/packaging/arch/PKGBUILD)
+- [Configuration reference](docs/configuration.md)
+- [Desktop setup, portals, and screen sharing](docs/desktop.md)
+- [Build and test guide](docs/testing.md)
+- [Architecture](docs/architecture.md)
+- [Performance notes](docs/performance.md)
+- [Roadmap](docs/roadmap.md)
+- [Arch package recipe](packaging/arch/PKGBUILD)
 
 Licensed under [MIT](LICENSE). The compositor is based on the [wlroots TinyWL example](https://gitlab.freedesktop.org/wlroots/wlroots/-/tree/0.20.2/tinywl).

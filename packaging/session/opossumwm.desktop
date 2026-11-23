@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=opossumWM
+Comment=Tiling Wayland session
+Exec=opossumwm-session
+TryExec=opossumwm-session
+Type=Application
+DesktopNames=opossumwm
