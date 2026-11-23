@@ -130,8 +130,8 @@ static bool execute_binding(struct server *server, const struct binding *binding
 	switch (binding->action) {
 	case BIND_NONE: return false;
 	case BIND_EXEC: server_shell(binding->command); break;
-	case BIND_TERMINAL: desktop_terminal(false); break;
-	case BIND_LAUNCHER: desktop_launcher(false); break;
+	case BIND_TERMINAL: desktop_terminal(&server->config, false); break;
+	case BIND_LAUNCHER: desktop_launcher(&server->config, false); break;
 	case BIND_KEYBOARD_NEXT: cycle_keyboard_layout(server); break;
 	case BIND_FOCUS_NEXT: view_focus_next(server); break;
 	case BIND_CLOSE: view_close_focused(server); break;

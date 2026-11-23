@@ -33,14 +33,19 @@ if [ "${1:-}" = --direct ]; then
     fi
 fi
 
-if command -v waybar >/dev/null; then
+if [ "${OPOSSUMWM_DESKTOP_BAR+x}" = x ]; then
+    [ -z "$OPOSSUMWM_DESKTOP_BAR" ] || sh -c "$OPOSSUMWM_DESKTOP_BAR" &
+elif command -v waybar >/dev/null; then
     set -- waybar
     if [ ! -r "$config_dir/waybar/config" ] && [ ! -r "$config_dir/waybar/config.jsonc" ]; then
         set -- "$@" -c "$desktop_dir/waybar.jsonc"
     fi
     "$@" &
 fi
-if command -v mako >/dev/null; then
+if [ "${OPOSSUMWM_DESKTOP_NOTIFICATIONS+x}" = x ]; then
+    [ -z "$OPOSSUMWM_DESKTOP_NOTIFICATIONS" ] || sh -c "$OPOSSUMWM_DESKTOP_NOTIFICATIONS" &
+elif command -v mako >/dev/null; then
     mako &
 fi
+[ -z "${OPOSSUMWM_DESKTOP_STARTUP:-}" ] || sh -c "$OPOSSUMWM_DESKTOP_STARTUP" &
 exec opossumwm --terminal

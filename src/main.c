@@ -466,7 +466,7 @@ int main(int argc, char **argv) {
 		return EXIT_FAILURE;
 	}
 	if (launcher || terminal) {
-		return (launcher ? desktop_launcher(true) : desktop_terminal(true)) ? EXIT_SUCCESS : EXIT_FAILURE;
+		return (launcher ? desktop_launcher(NULL, true) : desktop_terminal(NULL, true)) ? EXIT_SUCCESS : EXIT_FAILURE;
 	}
 	const char *parent = getenv("WAYLAND_DISPLAY");
 	bool wayland_parent = (parent != NULL && *parent != '\0') || getenv("WAYLAND_SOCKET") != NULL;
@@ -581,7 +581,7 @@ int main(int argc, char **argv) {
 	fflush(stdout);
 	if (startup != NULL) {
 		server_shell(startup);
-	} else if (desktop && !desktop_start(server.nested)) {
+	} else if (desktop && !desktop_start(&server.config, server.nested)) {
 		goto cleanup;
 	}
 	wl_display_run(server.display);

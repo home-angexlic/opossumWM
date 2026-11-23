@@ -81,7 +81,12 @@ struct pointer_options {
 	double accel_speed; /* NAN driver default */
 };
 
+struct desktop_options {
+	char *terminal, *launcher, *bar, *notifications, *startup;
+};
+
 struct config {
+	struct desktop_options desktop;
 	struct effect_options effects;
 	struct keyboard_options keyboard;
 	struct touchpad_options touchpad;

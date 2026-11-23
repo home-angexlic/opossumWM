@@ -3,6 +3,14 @@
 # Optional extra files, loaded before this file:
 # include = ["keys.toml", "rules.toml", "monitors.toml"]
 
+# Desktop apps and startup commands. Empty strings disable a component.
+[desktop]
+terminal = "foot"
+launcher = "rofi -show drun"
+# bar = "waybar"             # Omit to use the bundled workspace bar when needed.
+notifications = "mako"
+startup = ""
+
 [general]
 layout = "dwindle"
 gaps_inner = 8
