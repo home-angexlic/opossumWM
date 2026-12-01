@@ -11,9 +11,11 @@ The package targets **Arch Linux x86_64** and wlroots 0.20.2 or newer in the 0.2
 ```sh
 sudo pacman -Syu --needed git base-devel
 git clone --branch release/opossumwm-0.1.0 https://github.com/home-angexlic/opossumWM.git
-cd opossumWM/packaging/arch
-makepkg -si
+cd opossumWM
+./install.sh
 ```
+
+The installer builds in a fresh directory, validates the package, and installs it with pacman. Unowned conflicting opossumWM files are backed up before replacement; files belonging to other packages cause a clear error. Personal configuration is preserved. Debug packages are no longer installed by default.
 
 Choose **opossumWM** in your login manager, or start `opossumwm-session` from a local text console. To try it in a window inside an existing Wayland session:
 
@@ -30,8 +32,7 @@ Run these commands from the root of your release checkout. Log out and back in a
 
 ```sh
 git pull --ff-only
-cd packaging/arch
-makepkg -si
+./install.sh
 ```
 
 </details>

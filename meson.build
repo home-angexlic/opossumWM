@@ -143,3 +143,7 @@ config_animation_unit = executable('config-animation-unit',
   include_directories: include_directories('src'), dependencies: common_deps,
   c_args: flags + ['-ffunction-sections', '-fdata-sections'], link_args: ['-Wl,--gc-sections'])
 test('animation configuration inheritance', config_animation_unit)
+
+# Catch the silent empty-executable failure without starting a compositor.
+test('session launcher diagnostics', find_program('bash'),
+  args: files('tests/session-launcher.sh', 'packaging/session/opossumwm-session'))
