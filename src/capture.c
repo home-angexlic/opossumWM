@@ -35,6 +35,7 @@ struct capture_window {
 	size_t rendered_frames, reused_frames;
 	struct wl_event_source *frame_timer;
 	unsigned int sessions;
+	uint64_t last_capture_start;
 	bool source_initialized, frame_pending;
 };
 
@@ -223,6 +224,7 @@ static int render_frame(void *data) {
 	if (window->sessions == 0) {
 		return 0;
 	}
+	window->last_capture_start = animation_now();
 	bool wait_for_gpu = false;
 	struct wlr_buffer *buffer = render_window(window, window_geometry(window), &wait_for_gpu);
 	if (wait_for_gpu) {
@@ -276,7 +278,10 @@ static void capture_request_frame(struct wlr_ext_image_capture_source_v1 *source
 	struct capture_window *window = wl_container_of(source, window, source);
 	if (!window->frame_pending) {
 		/* Coalesce subscribers and cap off-screen rendering at about 30 fps. */
-		window->frame_pending = wl_event_source_timer_update(window->frame_timer, 33) == 0;
+		uint64_t now = animation_now();
+		uint64_t deadline = window->last_capture_start + UINT64_C(33333333);
+		int delay = now >= deadline ? 1 : (int)((deadline - now + 999999) / 1000000);
+		window->frame_pending = wl_event_source_timer_update(window->frame_timer, delay) == 0;
 	}
 }
 

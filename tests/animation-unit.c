@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: MIT */
 #undef NDEBUG
-#undef NDEBUG
 #include <assert.h>
 #include <math.h>
 #include "animation.h"
@@ -35,6 +34,17 @@ int main(void) {
 	assert(animation_progress(&motion, 500000100) > 1);
 	struct appearance from = {.scale = 1}, to = {.scale = 0.5};
 	assert(appearance_mix(from, to, 3).scale > 0);
+	settings.curve = CURVE_SPRING; settings.stiffness = 1; settings.damping = 1;
+	animation_start(&motion, 100, &settings);
+	assert(fabs(animation_progress(&motion, 999999100) - 1) < 0.00001);
+	settings.curve = CURVE_EASE_IN_OUT;
+	animation_start(&motion, 100, &settings);
+	assert(fabs(animation_progress(&motion, 500000100) - 0.5) < 0.00001);
+	double last = 0;
+	for (unsigned int i = 1; i < 1000; ++i) {
+		double p = animation_progress(&motion, 100 + (uint64_t)i * 1000000);
+		assert(p >= last && p <= 1); last = p;
+	}
 	for (enum animation_style style = STYLE_SLIDE; style <= STYLE_EXPAND; ++style) {
 		settings.style = style;
 		int dx, dy;

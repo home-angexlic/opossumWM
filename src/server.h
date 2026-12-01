@@ -117,6 +117,7 @@ struct server {
 	struct wl_listener pointer_frame;
 	struct wl_listener pointer_focus;
 	struct wl_listener request_cursor;
+	struct wl_listener keyboard_focus;
 	struct wl_listener request_selection, request_primary_selection, request_start_drag, drag_icon_destroy;
 	struct wlr_scene_tree *drag_icon;
 };

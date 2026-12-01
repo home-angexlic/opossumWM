@@ -14,6 +14,7 @@ enum animation_curve {
 	CURVE_BOUNCE,
 	CURVE_POP,
 	CURVE_BEZIER,
+	CURVE_EASE_IN_OUT,
 };
 
 enum animation_event {

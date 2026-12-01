@@ -16,11 +16,13 @@ if [ "${1:-}" = --direct ]; then
         if dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE "DISPLAY=${DISPLAY:-}" &&
            command -v systemctl >/dev/null; then
             # A portal already running from another login keeps its old desktop and display.
-            for portal in xdg-desktop-portal-wlr.service xdg-desktop-portal.service; do
-                if systemctl --user --quiet is-active "$portal"; then
-                    systemctl --user try-restart "$portal"
-                fi
-            done
+            # Start the backend even if it wasn't active when the frontend first probed it.
+            if [ -x /usr/lib/xdg-desktop-portal-wlr ]; then
+                systemctl --user restart xdg-desktop-portal-wlr.service
+            fi
+            if [ -x /usr/lib/xdg-desktop-portal ]; then
+                systemctl --user restart xdg-desktop-portal.service
+            fi
         fi
     fi
     # Register the desktop authentication agent in this login session.

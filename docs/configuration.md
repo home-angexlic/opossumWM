@@ -84,7 +84,7 @@ Blur applies behind floating windows on SceneFX. Radius ranges from 1 to 30, pas
 
 The shipped config lists `[animations.window_open]`, `[animations.window_close]`, and `[animations.workspace]` explicitly, with separate styles, durations, and easing controls. Change those existing sections directly. The optional `[animations.window]` shorthand remains supported for shared opening and closing defaults.
 
-By default, windows zoom in and out over 220 ms, and workspace switches slide over 250 ms. Workspace slides move existing windows at their normal opacity and size. On multi-monitor layouts, slides stay within the output bounds.
+By default, windows open with a subtle zoom over 200 ms, close with a 160 ms fade, and workspace switches crossfade over 240 ms. Workspace slides move existing windows at their normal opacity and size. On multi-monitor layouts, slides stay within the output bounds.
 
 ```toml
 [animations.window]
@@ -102,7 +102,7 @@ duration_ms = 260
 | Setting | Values |
 | --- | --- |
 | `duration_ms` | Integer from 0 to 2000. Focus defaults to half the common duration. |
-| `easing` | `ease-out`, `linear`, `spring`, `bounce`. `ease_out_cubic` is an alias for `ease-out`. |
+| `easing` | `ease-out`, `ease-in-out`, `linear`, `spring`, `bounce`. `ease_out_cubic` is an alias for `ease-out`. |
 | `speed` | 0.25 to 4. A speed of 2 halves the duration. |
 | `stiffness`, `damping` | Spring curve parameters. Stiffness ranges from 1 to 900 and damping from 1 to 30. |
 | `enabled` | `true` or `false`. Global `false` disables all events. |
@@ -120,7 +120,7 @@ style = "fade"
 duration_ms = 120
 ```
 
-Window opening, closing, and the scratchpad also accept `zoom`, `pop`, and `scale`. Zoom fades in while growing from 78% of the final size. Pop grows from 69% and overshoots before settling with the default easing. Scale starts at half size and uses the window's configured opacity while growing. Zoom and pop shrink and fade out when closing. Scale shrinks without fading. They scale around the center and work with the standard renderer.
+Window opening, closing, and the scratchpad also accept `zoom`, `pop`, and `scale`. Zoom fades in while growing from 92% of the final size. Pop grows from 69% and overshoots before settling with the default easing. Scale starts at half size and uses the window's configured opacity while growing. Zoom and pop shrink and fade out when closing. Scale shrinks without fading. They scale around the center and work with the standard renderer.
 
 ```toml
 [animations]
@@ -342,3 +342,11 @@ The standard keyboard volume keys and wheels that emit XF86 audio keys work with
 ```
 
 A wheel exposing a vendor-specific USB event instead of standard volume keys needs device-specific mapping. The compositor cannot change hardware DPI through these bindings.
+
+## Animation and dialog fixes in 0.7.0-28
+
+`ease-in-out` uses a smooth quintic curve with zero velocity at both ends. Spring motion now settles continuously at the configured deadline. Automatic spring/pop/bounce opacity follows a monotonic ease-out curve; explicit `opacity_easing` still overrides it. The shipped defaults use a 200 ms subtle zoom for opening, a 160 ms closing fade, and a 240 ms workspace crossfade. Existing user settings remain authoritative; copy these values into existing sections if you want the new defaults.
+
+Normal GTK windows remain tiled even if the toolkit creates an xdg-dialog object. Only modal state, a transient parent, an explicit rule, or a recognized authentication-agent role makes them dialogs. Steam fixed-size updater windows and known update titles float. Authentication prompts remain visible above fullscreen clients. File managers are not floated by app name.
+
+Pointer constraints require keyboard focus on the same root surface, and relative motion stops reaching a game when keyboard focus leaves it. Holding Super releases capture before processing further relative motion.

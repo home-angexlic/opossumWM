@@ -15,6 +15,7 @@ uint64_t animation_now(void) {
 
 bool animation_parse_curve(const char *name, enum animation_curve *curve) {
 	static const char *const names[] = {"ease-out", "linear", "spring", "bounce"};
+	if (strcmp(name, "ease-in-out") == 0) { *curve = CURVE_EASE_IN_OUT; return true; }
 	if (strcmp(name, "ease_out_cubic") == 0) {
 		*curve = CURVE_EASE_OUT;
 		return true;
@@ -82,7 +83,7 @@ void animation_offset(const struct animation_settings *settings, int auto_x, int
 
 double animation_window_scale(enum animation_style style) {
 	switch (style) {
-	case STYLE_ZOOM: return 0.78;
+	case STYLE_ZOOM: return 0.92;
 	case STYLE_POP: return 0.69;
 	case STYLE_SCALE: return 0.50;
 	case STYLE_SLIDE_ZOOM: return 0.92;
@@ -148,10 +149,16 @@ double animation_progress(struct animation *animation, uint64_t now) {
 	}
 	double t = (double)(now - animation->started) / animation->duration;
 	switch (animation->curve) {
+	case CURVE_EASE_IN_OUT:
+		return t * t * t * (10 + t * (-15 + 6 * t));
 	case CURVE_LINEAR:
 		return t;
 	case CURVE_SPRING:
-		return 1 - exp(-animation->damping * t) * cos(sqrt(animation->stiffness) * t);
+		{
+		/* Envelope reaches zero with zero velocity at the deadline. */
+		double envelope = exp(-animation->damping * t) * (1 - t) * (1 - t);
+		return 1 - envelope * cos(sqrt(animation->stiffness) * t);
+		}
 	case CURVE_BOUNCE:
 		return bounce(t);
 	case CURVE_POP:
@@ -168,6 +175,7 @@ double animation_progress(struct animation *animation, uint64_t now) {
 
 double animation_opacity_progress(const struct animation *animation, uint64_t now) {
 	struct animation opacity = *animation;
+	if (!opacity.opacity_custom && (opacity.curve == CURVE_SPRING || opacity.curve == CURVE_POP || opacity.curve == CURVE_BOUNCE)) { opacity.curve = CURVE_EASE_OUT; }
 	if (opacity.opacity_custom) {
 		opacity.curve = opacity.opacity_curve;
 		memcpy(opacity.bezier, opacity.opacity_bezier, sizeof(opacity.bezier));

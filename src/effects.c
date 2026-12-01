@@ -84,9 +84,15 @@ struct effect_options effects_default_options(void) {
 		};
 	}
 	options.animations[ANIM_OPEN].style = STYLE_ZOOM;
-	options.animations[ANIM_OPEN].duration_ms = 220;
+	options.animations[ANIM_OPEN].duration_ms = 200;
 	options.animations[ANIM_CLOSE] = options.animations[ANIM_OPEN];
-	options.animations[ANIM_WORKSPACE].duration_ms = 250;
+	options.animations[ANIM_CLOSE].style = STYLE_FADE;
+	options.animations[ANIM_CLOSE].duration_ms = 160;
+	options.animations[ANIM_MOVE].duration_ms = 140;
+	options.animations[ANIM_RESIZE].duration_ms = 140;
+	options.animations[ANIM_WORKSPACE].duration_ms = 240;
+	options.animations[ANIM_WORKSPACE].style = STYLE_FADE;
+	options.animations[ANIM_WORKSPACE].curve = CURVE_EASE_IN_OUT;
 	options.animations[ANIM_SCRATCHPAD].style = STYLE_ZOOM;
 	options.animations[ANIM_SCRATCHPAD].duration_ms = 230;
 	options.animations[ANIM_LAUNCHER_OPEN].duration_ms = 240;

@@ -306,7 +306,7 @@ static void usage(FILE *stream, const char *program) {
 		"  --terminal         Open the default terminal on the current Wayland display\n"
 		"  --animation-ms N   Duration from 0 to 2000 ms (default 180)\n"
 		"  --no-animations   Disable animations\n"
-		"  --animation-curve ease-out|linear|spring|bounce\n"
+		"  --animation-curve ease-out|ease-in-out|linear|spring|bounce\n"
 		"  --window-animation STYLE  slide, fade, zoom, pop, scale, slide-fade, slide-zoom, expand\n"
 		"  --no-decorations  Disable borders and rounded corners\n"
 		"  --no-shadows      Disable shadows on floating windows\n"
