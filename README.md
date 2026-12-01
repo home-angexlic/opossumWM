@@ -11,11 +11,11 @@ The package targets **Arch Linux x86_64** and wlroots 0.20.2 or newer in the 0.2
 ```sh
 sudo pacman -Syu --needed git base-devel
 git clone --branch release/opossumwm-0.1.0 https://github.com/home-angexlic/opossumWM.git
-cd opossumWM
-./install.sh
+cd opossumWM/packaging/arch
+makepkg -si
 ```
 
-The installer builds in a fresh directory, validates the package, and installs it with pacman. Unowned conflicting opossumWM files are backed up before replacement; files belonging to other packages cause a clear error. Personal configuration is preserved. Debug packages are no longer installed by default.
+The standard Arch `makepkg -si` workflow installs dependencies, builds, runs checks, and installs through pacman. Personal configuration is preserved. Debug packages are disabled by default.
 
 Choose **opossumWM** in your login manager, or start `opossumwm-session` from a local text console. To try it in a window inside an existing Wayland session:
 
@@ -32,8 +32,16 @@ Run these commands from the root of your release checkout. Log out and back in a
 
 ```sh
 git pull --ff-only
-./install.sh
+cd packaging/arch
+makepkg -si
 ```
+
+</details>
+
+<details>
+<summary>Optional recovery for a damaged installation</summary>
+
+If an old cached package is corrupt, run `makepkg -Cfsi` in `packaging/arch` to force a fresh build. If pacman reports unowned conflicting opossumWM files, run `./install.sh` once from the repository root. This recovery helper backs up those files and validates a fresh package before installing. It refuses to overwrite files owned by another package. Normal installation and future updates continue to use `makepkg -si`; the helper is not required for a healthy installation.
 
 </details>
 
