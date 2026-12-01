@@ -374,7 +374,7 @@ static bool read_curve(toml_datum_t easing, struct animation_settings *settings)
 		return true;
 	}
 	return (is_string(easing) && animation_parse_curve(easing.u.s, &settings->curve)) ||
-		invalid(easing, "easing", "expected ease-out, linear, spring, bounce, or [x1, y1, x2, y2]");
+		invalid(easing, "easing", "expected ease-out, ease-in-out, linear, spring, bounce, or [x1, y1, x2, y2]");
 }
 
 static bool read_animation_options(toml_datum_t table, struct animation_settings *settings,

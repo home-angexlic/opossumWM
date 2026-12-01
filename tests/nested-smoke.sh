@@ -512,6 +512,8 @@ duration_ms = 1600
 easing = "linear"
 [animations.window_open]
 style = "fade"
+[animations.workspace]
+style = "slide"
 TOML
 sed 's/foot -c/foot --maximized -c/' "$runtime/second" >"$runtime/second-maximized"
 chmod +x "$runtime/second-maximized"

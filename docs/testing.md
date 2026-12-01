@@ -106,3 +106,14 @@ xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
 ```
 
 This sends a real pointer drag between two independent GTK processes, transfers a file URI, and reads the ZIP contents at the destination. It uses an isolated Wayland display and temporary test files.
+
+## GTK dialog roles and focus-loss regression
+
+With GTK 3/4 Python bindings and XWayland installed:
+
+```sh
+xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
+  tests/dialog-role-smoke.sh ./build/opossumwm
+```
+
+This checks that creating an xdg-dialog object does not float a normal GTK4 main window, that a modal child floats, and that standalone authentication-agent and fixed-size Steam-updater roles float. The helpers imitate these roles; they do not perform a real drive mount or Steam update. The pointer suite also opens another window while the game-like test client has capture, verifies release, and checks that raw motion no longer reaches the old game.

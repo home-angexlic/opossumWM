@@ -21,7 +21,19 @@ wait_for() {
 weston -B x11 --renderer=pixman --shell=kiosk-shell.so --width=1100 --height=740 --idle-time=0 --no-config --socket=host >"$log/weston" 2>&1 &
 pids+=($!)
 wait_for test -S "$XDG_RUNTIME_DIR/host"
-WAYLAND_DISPLAY=host WLR_RENDERER=pixman "$wm" --nested --verbose --no-animations >"$log/wm.out" 2>"$log/wm.log" &
+cat >"$log/config.toml" <<'TOML'
+[general]
+focus = "click"
+[[rules]]
+app_id = "repair.focus"
+dialog = true
+floating = true
+width = 200
+height = 100
+x = 10
+y = 10
+TOML
+WAYLAND_DISPLAY=host WLR_RENDERER=pixman "$wm" --config "$log/config.toml" --nested --verbose --no-animations >"$log/wm.out" 2>"$log/wm.log" &
 pids+=($!)
 wait_for grep -q '^WAYLAND_DISPLAY=' "$log/wm.out"
 export WAYLAND_DISPLAY
@@ -45,6 +57,18 @@ for kind in lock confine; do
         xdotool mousemove --window "$win" 700 350 sleep .15
         test "$(grep -c '^absolute ' "$log/$kind.log" || true)" -eq "$before"
         test "$(grep -c '^relative ' "$log/$kind.log" || true)" -gt "$relative_before"
+    fi
+    if [[ $kind == lock ]]; then
+        foot -c /dev/null -a repair.focus sleep infinity >"$log/focus.log" 2>&1 &
+        focus_app=$!; pids+=("$focus_app")
+        wait_for grep -q 'Mapped repair.focus' "$log/wm.log"
+        wait_for grep -qx unlocked "$log/$kind.log"
+        raw_before=$(grep -c '^relative ' "$log/$kind.log" || true)
+        xdotool mousemove --window "$win" 720 380 sleep .15
+        test "$(grep -c '^relative ' "$log/$kind.log" || true)" -eq "$raw_before"
+        kill "$focus_app"; wait "$focus_app" || true
+        sleep .15
+        echo 'PASS: keyboard focus loss releases game capture and blocks raw motion to the old game'
     fi
     kill -USR1 "$app"
     if [[ $kind == lock ]]; then

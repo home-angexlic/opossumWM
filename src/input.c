@@ -481,6 +481,7 @@ static void restore_cursor_hint(struct server *server) {
 	if (constraint->type == WLR_POINTER_CONSTRAINT_V1_LOCKED &&
 			constraint->current.cursor_hint.enabled && !server->stopping && !server->locked &&
 			server->seat->pointer_state.focused_surface == constraint->surface &&
+			server->seat->keyboard_state.focused_surface == constraint->surface &&
 			pixman_region32_contains_point(&constraint->surface->input_region,
 				floor(constraint->current.cursor_hint.x), floor(constraint->current.cursor_hint.y), NULL)) {
 		warp_surface_point(server, constraint->surface,
@@ -519,10 +520,16 @@ static void handle_constraint_destroy(struct wl_listener *listener, void *data) 
 	server->active_constraint = NULL;
 }
 
+static bool pointer_has_keyboard_focus(struct server *server, struct wlr_surface *surface) {
+	struct wlr_surface *keyboard = server->seat->keyboard_state.focused_surface;
+	return surface != NULL && keyboard != NULL &&
+		wlr_surface_get_root_surface(surface) == wlr_surface_get_root_surface(keyboard);
+}
+
 static void update_pointer_constraint(struct server *server, struct wlr_surface *surface, double sx, double sy) {
 	struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(server->seat);
 	struct wlr_pointer_constraint_v1 *constraint = NULL;
-	if (!server->locked && !(binding_modifiers(keyboard) & WLR_MODIFIER_LOGO) && surface != NULL) {
+	if (!server->locked && !(binding_modifiers(keyboard) & WLR_MODIFIER_LOGO) && pointer_has_keyboard_focus(server, surface)) {
 		constraint = wlr_pointer_constraints_v1_constraint_for_surface(server->pointer_constraints, surface, server->seat);
 		if (constraint != NULL && constraint != server->active_constraint &&
 				!pixman_region32_contains_point(&constraint->region, floor(sx), floor(sy), NULL)) {
@@ -686,7 +693,9 @@ static void apply_pointer_constraint(struct server *server, double x, double y) 
 static void handle_motion(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, motion);
 	struct wlr_pointer_motion_event *event = data;
-	if (!server->locked) {
+	bool captured = locked_game_pointer(server);
+	if (!server->locked && pointer_has_keyboard_focus(server, server->seat->pointer_state.focused_surface) &&
+			!(binding_modifiers(wlr_seat_get_keyboard(server->seat)) & WLR_MODIFIER_LOGO)) {
 		wlr_relative_pointer_manager_v1_send_relative_motion(server->relative_pointer, server->seat,
 			(uint64_t)event->time_msec * 1000, event->delta_x, event->delta_y,
 			event->unaccel_dx, event->unaccel_dy);
@@ -696,7 +705,7 @@ static void handle_motion(struct wl_listener *listener, void *data) {
 		return;
 	}
 	wlr_idle_notifier_v1_notify_activity(server->idle_notifier, server->seat);
-	if (locked_game_pointer(server)) {
+	if (captured) {
 		return;
 	}
 	double x = server->cursor->x, y = server->cursor->y;
@@ -799,6 +808,13 @@ static void handle_frame(struct wl_listener *listener, void *data) {
 	wlr_seat_pointer_notify_frame(server->seat);
 }
 
+static void handle_keyboard_focus(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct server *server = wl_container_of(listener, server, keyboard_focus);
+	struct wlr_seat_pointer_state *pointer = &server->seat->pointer_state;
+	update_pointer_constraint(server, pointer->focused_surface, pointer->sx, pointer->sy);
+}
+
 static void handle_pointer_focus(struct wl_listener *listener, void *data) {
 	struct server *server = wl_container_of(listener, server, pointer_focus);
 	struct wlr_seat_pointer_focus_change_event *event = data;
@@ -890,6 +906,7 @@ bool input_init(struct server *server) {
 	listen_for(&server->cursor->events.button, &server->button, handle_button);
 	listen_for(&server->cursor->events.axis, &server->axis, handle_axis);
 	listen_for(&server->cursor->events.frame, &server->pointer_frame, handle_frame);
+	listen_for(&server->seat->keyboard_state.events.focus_change, &server->keyboard_focus, handle_keyboard_focus);
 	listen_for(&server->seat->pointer_state.events.focus_change, &server->pointer_focus, handle_pointer_focus);
 	listen_for(&server->seat->events.request_set_cursor, &server->request_cursor, handle_request_cursor);
 	listen_for(&server->seat->events.request_start_drag, &server->request_start_drag, handle_request_start_drag);
@@ -913,6 +930,7 @@ void input_finish(struct server *server) {
 		wl_list_remove(&server->axis.link);
 		wl_list_remove(&server->pointer_frame.link);
 		wl_list_remove(&server->pointer_focus.link);
+		wl_list_remove(&server->keyboard_focus.link);
 		wl_list_remove(&server->request_cursor.link);
 		wl_list_remove(&server->request_start_drag.link);
 		wl_list_remove(&server->request_selection.link);

@@ -132,3 +132,9 @@ For portal testing in a nested session, use an isolated D-Bus session so the par
 Drag files with the left mouse button from a file manager onto a compatible upload area in another app. Do not hold Super, which is reserved for moving windows. The compositor validates the initiating pointer press, routes the file offer to the drop target, and displays the drag icon. The receiving app controls accepted file types and upload limits.
 
 The regression test transfers a ZIP archive between two separate native Wayland GTK processes and verifies the receiving process can read its contents. Firefox, Discord/Vesktop, and XWayland combinations still need end-to-end checking on the user's desktop.
+
+### Capture pacing and startup
+
+Direct desktop startup now starts/restarts the wlr backend before the portal frontend, after importing the current session environment. The packaged wlr configuration caps full-monitor capture at 60 FPS to avoid capturing at a high-refresh monitor's unrestricted rate. Individual-window capture uses a 30 FPS cadence measured from render start, rather than adding a full 33 ms delay after every request. Pending requests stay coalesced rather than queueing old frames.
+
+These changes do not verify NVIDIA encoder or network latency. If Vesktop logs that Wayland is incompatible with Vulkan, test a fresh launch with `vesktop --disable-features=Vulkan` to distinguish application renderer settings from portal capture. Existing per-user portal configuration overrides the packaged file; check its `max_fps` when comparing results.

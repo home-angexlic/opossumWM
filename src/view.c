@@ -70,6 +70,8 @@ struct view {
 	struct wl_listener request_maximize;
 	struct wl_listener request_fullscreen;
 	struct wl_listener set_title, set_app_id, set_parent;
+	struct wlr_xdg_dialog_v1 *xdg_dialog;
+	struct wl_listener dialog_modal, dialog_destroy;
 	struct wlr_xdg_toplevel_decoration_v1 *decoration;
 	struct wl_listener decoration_request, decoration_destroy;
 };
@@ -110,7 +112,7 @@ static bool steam_dialog_window(struct wlr_xwayland_surface *surface) {
 	if (title == NULL) {
 		return false;
 	}
-	if (strcasecmp(title, "Updating Steam") == 0 || strcasecmp(title, "Steam Update") == 0 ||
+	if ((steam && (strncasecmp(title, "Steam Update", 12) == 0 || strncasecmp(title, "Updating Steam", 14) == 0)) || strcasecmp(title, "Updating Steam") == 0 || strcasecmp(title, "Steam Update") == 0 ||
 			strcasecmp(title, "Steam - Self Updater") == 0 || strcasecmp(title, "Installing Steam") == 0) {
 		return true;
 	}
@@ -122,6 +124,12 @@ static bool steam_dialog_window(struct wlr_xwayland_surface *surface) {
 		return true;
 	}
 	const xcb_size_hints_t *hints = surface->size_hints;
+	if (steam && hints != NULL &&
+			(hints->flags & (XCB_ICCCM_SIZE_HINT_P_MIN_SIZE | XCB_ICCCM_SIZE_HINT_P_MAX_SIZE)) ==
+			(XCB_ICCCM_SIZE_HINT_P_MIN_SIZE | XCB_ICCCM_SIZE_HINT_P_MAX_SIZE) &&
+			hints->min_width > 0 && hints->min_height > 0 &&
+			hints->min_width == hints->max_width && hints->min_height == hints->max_height) { return true; }
+
 	return strcasecmp(title, "Steam") == 0 && hints != NULL &&
 		(hints->flags & XCB_ICCCM_SIZE_HINT_P_MAX_SIZE) &&
 		hints->max_width > 0 && hints->max_width <= 640 && hints->max_height > 0 && hints->max_height <= 480;
@@ -919,7 +927,7 @@ static void reflow_output(struct output *output, enum animation_event event, int
 			continue;
 		}
 		bool above_fullscreen = fullscreen != NULL &&
-			(view == fullscreen || view_descends_from(view, fullscreen));
+			(view == fullscreen || view->dialog || view_descends_from(view, fullscreen));
 		bool shown = fullscreen == NULL || above_fullscreen;
 		struct view *parent = view_parent(view);
 		for (unsigned int depth = 0; shown && depth < 32 && parent != NULL;
@@ -1824,7 +1832,12 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 		struct wlr_box geometry, bool floating, enum view_mode mode) {
 	struct server *server = view->server;
 	struct placement place = config_placement(&server->config, view_app_id(view), view_title(view));
-	if (place.dialog) {
+	const char *app = view_app_id(view);
+	bool authentication = app != NULL &&
+		(strcasecmp(app, "polkit-gnome-authentication-agent-1") == 0 ||
+		 strcasecmp(app, "polkit-kde-authentication-agent-1") == 0 ||
+		 strcasecmp(app, "org.kde.polkit-kde-authentication-agent-1") == 0);
+	if (((place.fields & RULE_DIALOG) && place.dialog) || authentication) {
 		view->dialog = true;
 		floating = true;
 		if (parent == NULL) {
@@ -1952,7 +1965,7 @@ static void handle_map(struct wl_listener *listener, void *data) {
 #endif
 	struct wlr_xdg_toplevel *toplevel = view->toplevel;
 	view->dialog = toplevel->parent != NULL ||
-		wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(toplevel) != NULL;
+		(view->xdg_dialog != NULL && view->xdg_dialog->modal);
 	struct view *parent = view_parent(view);
 	enum view_mode mode = toplevel->requested.fullscreen ? VIEW_FULLSCREEN :
 		toplevel->requested.maximized ? VIEW_MAXIMIZED : VIEW_NORMAL;
@@ -2127,12 +2140,29 @@ static void xdg_set_parent(struct wl_listener *listener, void *data) {
 	}
 }
 
+static void handle_dialog_modal(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct view *view = wl_container_of(listener, view, dialog_modal);
+	if (view->xdg_dialog->modal || view->toplevel->parent != NULL) { refresh_dialog(view, false); }
+}
+
+static void handle_dialog_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct view *view = wl_container_of(listener, view, dialog_destroy);
+	wl_list_remove(&view->dialog_modal.link); wl_list_remove(&view->dialog_destroy.link);
+	view->xdg_dialog = NULL;
+}
+
 static void handle_new_dialog(struct wl_listener *listener, void *data) {
 	(void)listener;
 	struct wlr_xdg_dialog_v1 *dialog = data;
 	struct wlr_scene_tree *tree = dialog->xdg_toplevel->base->data;
 	if (tree != NULL) {
-		refresh_dialog(tree->node.data, false);
+		struct view *view = tree->node.data;
+		view->xdg_dialog = dialog;
+		listen_for(&dialog->events.set_modal, &view->dialog_modal, handle_dialog_modal);
+		listen_for(&dialog->events.destroy, &view->dialog_destroy, handle_dialog_destroy);
+		if (dialog->modal) { refresh_dialog(view, false); }
 	}
 }
 
@@ -2140,6 +2170,7 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct view *view = wl_container_of(listener, view, destroy);
 	detach_decoration(view);
+	if (view->xdg_dialog != NULL) { handle_dialog_destroy(&view->dialog_destroy, NULL); }
 	wl_list_remove(&view->set_parent.link);
 	wl_list_remove(&view->set_title.link);
 	wl_list_remove(&view->set_app_id.link);
