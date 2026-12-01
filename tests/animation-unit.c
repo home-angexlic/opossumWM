@@ -53,5 +53,20 @@ int main(void) {
 		assert(dx == (slides ? 100 : 0) && dy == 0);
 		assert(animation_window_scale(style) > 0);
 	}
+	enum animation_style parsed;
+	assert(animation_parse_workspace_style("workspace-sweep", &parsed) && parsed == STYLE_WORKSPACE_SWEEP);
+	assert(!animation_parse_style("workspace-sweep", &parsed));
+	assert(!animation_parse_workspace_style("expand", &parsed));
+	settings.style = STYLE_WORKSPACE_LIFT;
+	int dx, dy;
+	animation_offset(&settings, 160, 0, &dx, &dy);
+	assert(dx == 0 && dy == 160);
+	struct wlr_box bounds = {.width=1000, .height=800};
+	struct appearance left = {.box={0,0,500,800}, .scale=1};
+	struct appearance right = {.box={500,0,500,800}, .scale=1};
+	left = appearance_workspace_scaled(left, bounds, 0.9);
+	right = appearance_workspace_scaled(right, bounds, 0.9);
+	assert(left.box.x == 50 && right.box.x == 500 && left.box.y == 40);
+	assert(left.box.x + left.box.width * left.scale == right.box.x);
 	return 0;
 }

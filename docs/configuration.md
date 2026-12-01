@@ -84,7 +84,7 @@ Blur applies behind floating windows on SceneFX. Radius ranges from 1 to 30, pas
 
 The shipped config lists `[animations.window_open]`, `[animations.window_close]`, and `[animations.workspace]` explicitly, with separate styles, durations, and easing controls. Change those existing sections directly. The optional `[animations.window]` shorthand remains supported for shared opening and closing defaults.
 
-By default, windows open with a subtle zoom over 200 ms, close with a 160 ms fade, and workspace switches crossfade over 240 ms. Workspace slides move existing windows at their normal opacity and size. On multi-monitor layouts, slides stay within the output bounds.
+By default, windows zoom in over 200 ms and shrink/fade out over 160 ms. Workspace switching uses its own 320 ms directional sweep with fading and smooth acceleration/deceleration. Workspace movement stays within the output bounds on multi-monitor layouts.
 
 ```toml
 [animations.window]
@@ -93,21 +93,23 @@ duration_ms = 220
 easing = "ease-out"
 
 [animations.workspace]
-style = "slide"
+style = "workspace-sweep"
 direction = "auto"
-distance = 140
-duration_ms = 260
+distance = 160
+duration_ms = 320
+easing = "ease-in-out"
+initial_opacity = 0.0
 ```
 
 | Setting | Values |
 | --- | --- |
 | `duration_ms` | Integer from 0 to 2000. Focus defaults to half the common duration. |
-| `easing` | `ease-out`, `ease-in-out`, `linear`, `spring`, `bounce`. `ease_out_cubic` is an alias for `ease-out`. |
+| `easing` | `ease-in`, `ease-out`, `ease-in-out`, `linear`, `spring`, `bounce`. `ease_out_cubic` is an alias for `ease-out`. |
 | `speed` | 0.25 to 4. A speed of 2 halves the duration. |
 | `stiffness`, `damping` | Spring curve parameters. Stiffness ranges from 1 to 900 and damping from 1 to 30. |
 | `enabled` | `true` or `false`. Global `false` disables all events. |
 
-Use `window` for shared opening and closing settings. A `window_open` or `window_close` table overrides individual fields for that event. Window effects support `slide`, `fade`, `zoom`, `pop`, `scale`, `slide-fade`, `slide-zoom`, and `expand`. Workspace effects support all of these except `expand`. Other event tables are `window_move`, `window_resize`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. For slides, choose a `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. For a slide, set `distance` from 0 to 512 logical pixels in the event table. Zero chooses the event’s default distance. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
+Use `window` for shared opening and closing settings. A `window_open` or `window_close` table overrides individual fields for that event. Window effects support `slide`, `fade`, `zoom`, `pop`, `scale`, `slide-fade`, `slide-zoom`, and `expand`. Workspace effects have their own names: `workspace-sweep`, `workspace-lift`, `workspace-crossfade`, and `workspace-focus`. Other event tables are `window_move`, `window_resize`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. For slides, choose a `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. For a slide, set `distance` from 0 to 512 logical pixels in the event table. Zero chooses the event’s default distance. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
 
 ```toml
 [animations.launcher_open]
@@ -120,7 +122,7 @@ style = "fade"
 duration_ms = 120
 ```
 
-Window opening, closing, and the scratchpad also accept `zoom`, `pop`, and `scale`. Zoom fades in while growing from 92% of the final size. Pop grows from 69% and overshoots before settling with the default easing. Scale starts at half size and uses the window's configured opacity while growing. Zoom and pop shrink and fade out when closing. Scale shrinks without fading. They scale around the center and work with the standard renderer.
+Window opening, closing, and the scratchpad also accept `zoom`, `pop`, and `scale`. Zoom fades in while growing from 92% of the final size. Pop grows from 88% and overshoots before settling with the default easing. Scale starts at 82% size and fades while growing. Zoom and pop shrink and fade out when closing. Scale shrinks and fades. They scale around the center and work with the standard renderer.
 
 ```toml
 [animations]
@@ -328,7 +330,7 @@ Axis gaps override the corresponding shared inner or outer gap. A configured `ga
 
 `new_is_master = true` inserts new windows at the first tile; `false` appends them, preserving the existing tile order. This affects new windows and does not reorder existing ones. Num Lock applies when a keyboard is added and when the setting changes on reload.
 
-`zoom_ratio` ranges from 0.05 to 1.5 and overrides the scale for zoom, pop, scale, slide-zoom, and expand. Opening `initial_opacity` and closing `end_opacity` range from 0 to 1. Opaque slide and scale styles keep their opacity. `easing` controls geometry; `opacity_easing` controls fading independently and accepts the same named or Bézier curves. Both share the event duration. Omit `opacity_easing` to use the movement curve. These options also work in per-app animation rules.
+`zoom_ratio` ranges from 0.05 to 1.5 and overrides the scale for zoom, pop, scale, slide-zoom, and expand. Opening `initial_opacity` and closing `end_opacity` range from 0 to 1. The slide style keeps its opacity; scale now fades to avoid abrupt disappearance. `easing` controls geometry; `opacity_easing` controls fading independently and accepts the same named or Bézier curves. Both share the event duration. Omit `opacity_easing` to use the movement curve. These options also work in per-app animation rules.
 
 ## Keyboard volume controls
 
@@ -356,3 +358,20 @@ Pointer constraints require keyboard focus on the same root surface, and relativ
 `[general] reload_on_save = true` (the default) applies saved configuration changes without logging out or rebooting. This includes workspace and window animation styles, durations, curves, colors, gaps, and input settings. Files listed in `include` are watched too, including editor saves that replace a file by renaming it. Changes are combined over a short 150 ms delay. Invalid configurations keep the previous working settings and report an error in the compositor log. There is no polling or periodic reload timer while idle.
 
 Set `reload_on_save = false` to reload only with **Super+Shift+R** or SIGHUP. Saving `true` while automatic reload is disabled requires one manual reload to enable it. Desktop startup programs still require restarting the corresponding program or session; changing an animation does not. Command-line animation overrides continue to take precedence over the file.
+
+## Workspace transitions in 0.7.0-30
+
+Workspace transitions are separate from window opening/closing. Global animation duration, easing, speed, zoom and opacity defaults no longer leak into workspace settings. Global `enabled = false` still disables everything. Use `[animations.workspace]` to set its own `duration_ms`, `easing`, `speed`, `initial_opacity`, and `end_opacity`.
+
+| Workspace style | Behavior |
+| --- | --- |
+| `workspace-sweep` | Incoming workspace slides from the next/previous workspace direction and fades in while the outgoing workspace slides away and fades out. Default distance: 160 logical pixels. |
+| `workspace-lift` | The same directional change along the vertical axis. `auto` moves up/down according to workspace number. |
+| `workspace-crossfade` | Changes between workspace contents without moving or resizing windows. |
+| `workspace-focus` | Scales the layout around the monitor center while fading, preserving the relationship between tiles. Default starting/ending scale: 92%. |
+
+`direction` overrides the automatic direction for sweep/lift; `distance` controls travel. Multi-monitor safety can shorten travel near an edge; the fade remains visible even when no movement fits. Focus transitions cap `zoom_ratio` at 1 to avoid growing beyond the monitor. These effects use the existing bounded snapshot budget, with no background animation loop once the transition ends.
+
+Older workspace style names are accepted for compatibility: `slide`, `slide-fade`, and `slide-zoom` map to sweep; `fade` maps to crossfade; `zoom`, `pop`, and `scale` map to focus. New workspace names cannot be used as window effects. Existing user configurations remain authoritative: change the existing `[animations.workspace]` section to try the new defaults, rather than adding a duplicate section.
+
+Window pop now begins at 88% rather than 69%; scale starts at 82% rather than 50%; expand starts at 106% rather than 110%. Scale also fades, avoiding a sudden cut at the end. Default closing uses a 160 ms zoom with `ease-in`, accelerating away instead of slowing down before disappearing. Opening and closing remain independently configurable. Saving applies changes automatically when `general.reload_on_save` is enabled.

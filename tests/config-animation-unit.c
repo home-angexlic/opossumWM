@@ -64,5 +64,13 @@ int main(void) {
 		xkb_keysym_from_name("XF86AudioRaiseVolume", XKB_KEYSYM_NO_FLAGS));
 	assert(volume != NULL && volume->action == BIND_EXEC && volume->command != NULL);
 	config_finish(&config);
+	load(&config, "[animations]\nduration_ms=900\nspeed=2\neasing='bounce'\n[animations.window]\nstyle='pop'\n");
+	value = config.effects.animations[ANIM_WORKSPACE];
+	assert(value.style == STYLE_WORKSPACE_SWEEP && value.duration_ms == 320 && value.curve == CURVE_EASE_IN_OUT);
+	config_finish(&config);
+	load(&config, "[animations.workspace]\nstyle='workspace-lift'\nduration_ms=420\n");
+	assert(config.effects.animations[ANIM_WORKSPACE].style == STYLE_WORKSPACE_LIFT);
+	assert(config.effects.animations[ANIM_WORKSPACE].duration_ms == 420);
+	config_finish(&config);
 	return 0;
 }
