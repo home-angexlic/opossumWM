@@ -33,6 +33,7 @@
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
 #include "capture.h"
+#include "config-watch.h"
 #include "desktop.h"
 #include "server.h"
 
@@ -86,6 +87,7 @@ void server_reload_config(struct server *server) {
 	output_update_config(server, &previous);
 	view_update_config(server, &previous);
 	config_finish(&previous);
+	config_watch_refresh(server);
 	wlr_log(WLR_INFO, "Reloaded configuration%s%s", server->config_path == NULL ? "" : " from ",
 		server->config_path == NULL ? "" : server->config_path);
 }
@@ -228,6 +230,7 @@ static bool open_frame_trace(struct server *server, const char *path) {
 
 static void finish(struct server *server) {
 	server->stopping = true;
+	config_watch_finish(server);
 	view_stop_xwayland(server);
 	wl_display_destroy_clients(server->display);
 	capture_finish(server);
@@ -542,6 +545,7 @@ int main(int argc, char **argv) {
 	if (!setup(&server, loop)) {
 		goto cleanup;
 	}
+	config_watch_refresh(&server);
 	if (trace_path != NULL && !open_frame_trace(&server, trace_path)) {
 		goto cleanup;
 	}

@@ -16,7 +16,9 @@ struct output;
 struct wlr_output;
 struct wlr_xdg_popup;
 
+struct config_watch;
 struct server {
+	struct config_watch *config_watch;
 	struct wl_display *display;
 	FILE *frame_trace;
 	struct wlr_backend *backend;

@@ -296,7 +296,8 @@ static bool read_blur(toml_datum_t table, struct effect_options *effects) {
 }
 
 static bool read_general(toml_datum_t table, struct config *config) {
-	if (!check_table(table, "general", "layout gaps_inner gaps_outer gaps_single gaps_inner_x gaps_inner_y gaps_outer_x gaps_outer_y cursor_theme cursor_size new_is_master focus master_count client_titlebars fullscreen_confine") ||
+	if (!check_table(table, "general", "layout gaps_inner gaps_outer gaps_single gaps_inner_x gaps_inner_y gaps_outer_x gaps_outer_y cursor_theme cursor_size new_is_master reload_on_save focus master_count client_titlebars fullscreen_confine") ||
+			!read_bool(table, "reload_on_save", &config->reload_on_save) ||
 			!read_bool(table, "client_titlebars", &config->client_titlebars) ||
 			!read_bool(table, "fullscreen_confine", &config->fullscreen_confine) ||
 			!read_int(table, "gaps_inner", &config->gaps_inner, 0, 256) ||
@@ -1127,7 +1128,7 @@ static bool merge_file(toml_result_t *config, const toml_result_t *file, const c
 	return config->ok;
 }
 
-static bool read_includes(const char *path, toml_datum_t array, toml_result_t *config) {
+static bool read_includes(const char *path, toml_datum_t array, toml_result_t *config, struct config *settings) {
 	if (array.type != TOML_ARRAY || array.u.arr.size > MAX_INCLUDES) {
 		return invalid(array, "include", "expected an array of up to 16 paths");
 	}
@@ -1154,6 +1155,11 @@ static bool read_includes(const char *path, toml_datum_t array, toml_result_t *c
 		}
 		if (ok) {
 			ok = merge_file(config, &file, name);
+			if (ok) {
+				char *copy = strdup(name);
+				ok = copy != NULL;
+				if (ok) settings->files[settings->file_count++] = copy;
+			}
 		}
 		toml_free(file);
 		free(relative);
@@ -1272,7 +1278,7 @@ static bool read_config(toml_datum_t root, struct config *config) {
 
 bool config_load(struct config *config, const char *path, bool allow_missing) {
 	*config = (struct config){
-		.cursor_size = 24, .gaps_inner_x = -1, .gaps_inner_y = -1, .gaps_outer_x = -1, .gaps_outer_y = -1,
+		.reload_on_save = true, .cursor_size = 24, .gaps_inner_x = -1, .gaps_inner_y = -1, .gaps_outer_x = -1, .gaps_outer_y = -1,
 		.gaps_inner = 8, .gaps_outer = 8, .gaps_single = -1, .effects = effects_default_options(),
 		.fullscreen_confine = true, .focus_follows_mouse = true, .master_count = 1,
 		.keyboard = {.repeat_rate = 25, .repeat_delay = 600},
@@ -1287,14 +1293,16 @@ bool config_load(struct config *config, const char *path, bool allow_missing) {
 	parser.check_utf8 = true;
 	toml_set_option(parser);
 	toml_result_t main_file = {0};
-	bool ok = read_file(path, allow_missing, &main_file);
+	config->files[0] = strdup(path);
+	config->file_count = config->files[0] != NULL ? 1 : 0;
+	bool ok = config->file_count != 0 && read_file(path, allow_missing, &main_file);
 	if (ok) {
 		toml_datum_t include = toml_get(main_file.toptab, "include");
 		if (include.type == TOML_UNKNOWN) {
 			ok = read_config(main_file.toptab, config);
 		} else {
 			toml_result_t merged = toml_parse_named("", 0, path);
-			ok = merged.ok && read_includes(path, include, &merged) &&
+			ok = merged.ok && read_includes(path, include, &merged, config) &&
 				merge_file(&merged, &main_file, path) && read_config(merged.toptab, config);
 			toml_free(merged);
 		}
@@ -1347,6 +1355,7 @@ void config_apply_overrides(struct config *config, const struct effect_overrides
 }
 
 void config_finish(struct config *config) {
+	for (size_t i = 0; i < config->file_count; ++i) free(config->files[i]);
 	free(config->cursor_theme);
 	free(config->desktop.terminal); free(config->desktop.launcher); free(config->desktop.bar);
 	free(config->desktop.notifications); free(config->desktop.startup);

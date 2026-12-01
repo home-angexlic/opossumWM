@@ -87,6 +87,9 @@ struct desktop_options {
 };
 
 struct config {
+	char *files[17];
+	size_t file_count;
+	bool reload_on_save;
 	char *cursor_theme;
 	int cursor_size;
 	bool new_is_master;
