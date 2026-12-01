@@ -43,7 +43,7 @@ bool animation_parse_style(const char *name, enum animation_style *style) {
 }
 
 bool animation_parse_workspace_style(const char *name, enum animation_style *style) {
-	static const char *const names[] = {"workspace-sweep", "workspace-lift", "workspace-crossfade", "workspace-focus"};
+	static const char *const names[] = {"workspace-sweep", "workspace-lift", "workspace-crossfade", "workspace-focus", "workspace-push", "workspace-cover"};
 	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
 		if (strcmp(name, names[i]) == 0) {
 			*style = STYLE_WORKSPACE_SWEEP + (enum animation_style)i;
@@ -115,7 +115,7 @@ double animation_window_scale(enum animation_style style) {
 }
 
 bool animation_fades(enum animation_style style) {
-	return style != STYLE_SLIDE;
+	return style != STYLE_SLIDE && style != STYLE_WORKSPACE_PUSH && style != STYLE_WORKSPACE_COVER;
 }
 
 /* Invert x(t) with bounded bisection, including flat endpoint tangents. */

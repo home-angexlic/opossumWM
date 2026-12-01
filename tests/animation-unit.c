@@ -56,6 +56,9 @@ int main(void) {
 	enum animation_style parsed;
 	assert(animation_parse_workspace_style("workspace-sweep", &parsed) && parsed == STYLE_WORKSPACE_SWEEP);
 	assert(!animation_parse_style("workspace-sweep", &parsed));
+	assert(animation_parse_workspace_style("workspace-push", &parsed) && parsed == STYLE_WORKSPACE_PUSH);
+	assert(animation_parse_workspace_style("workspace-cover", &parsed) && parsed == STYLE_WORKSPACE_COVER);
+	assert(!animation_fades(STYLE_WORKSPACE_PUSH) && !animation_fades(STYLE_WORKSPACE_COVER));
 	assert(!animation_parse_workspace_style("expand", &parsed));
 	settings.style = STYLE_WORKSPACE_LIFT;
 	int dx, dy;

@@ -438,7 +438,7 @@ static bool read_animation_event(toml_datum_t value, const char *name,
 				animation_parse_style(style.u.s, &settings->style)) ||
 				(!can_scale && animation_window_scale(settings->style) != 1)) {
 			return invalid(style, name, strcmp(name, "workspace") == 0 ?
-				"expected workspace-sweep, workspace-lift, workspace-crossfade, or workspace-focus" : can_scale ?
+				"expected workspace-sweep, workspace-lift, workspace-crossfade, workspace-focus, workspace-push, or workspace-cover" : can_scale ?
 				"expected slide, fade, zoom, pop, scale, slide-fade, slide-zoom, or expand" : "expected slide or fade");
 		}
 	}

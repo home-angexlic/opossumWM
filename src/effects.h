@@ -59,10 +59,13 @@ bool effects_surface_coords(struct wlr_scene_tree *content, struct wlr_surface *
 	double x, double y, double *sx, double *sy);
 void effects_window_buffers(const struct effect_options *options, struct wlr_scene_tree *content,
 	struct wlr_box geometry, float life, float focus, float opacity, bool framed, bool floating);
-void effects_snapshot(struct server *server, struct wlr_output *output,
+bool effects_snapshot(struct server *server, struct wlr_output *output,
 	struct wlr_scene_tree *content, struct appearance from, int dx, int dy,
 	enum animation_event event, struct wlr_scene_tree *parent,
 	const struct animation_settings *override);
+bool effects_workspace_snapshot(struct server *server, struct wlr_output *output,
+	struct wlr_scene_tree *tree, struct appearance from, int dx, int dy,
+	const struct animation_settings *settings, bool incoming, uint64_t started);
 bool effects_frame(struct server *server, struct wlr_output *output, uint64_t now);
 void effects_clear_snapshots(struct server *server, struct wlr_output *output);
 void effects_schedule(struct wlr_output *output);

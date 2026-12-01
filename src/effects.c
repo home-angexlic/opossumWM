@@ -12,6 +12,7 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/util/log.h>
+#include <wlr/util/transform.h>
 #ifdef OPOSSUMWM_SCENEFX
 #include <scenefx/render/fx_renderer/fx_renderer.h>
 #endif
@@ -34,7 +35,8 @@ struct ghost {
 	struct animation motion;
 	int x, y, dx, dy;
 	double target_scale;
-	bool fade, workspace;
+	bool fade, workspace, incoming, desktop;
+	struct wlr_box bounds;
 	size_t count, pixels;
 };
 
@@ -42,6 +44,8 @@ struct ghost_part {
 	struct wlr_scene_buffer *buffer;
 	float opacity;
 	int x, y, width, height;
+	struct wlr_fbox source;
+	enum wl_output_transform transform;
 	struct wl_listener destroy;
 };
 
@@ -93,7 +97,7 @@ struct effect_options effects_default_options(void) {
 	options.animations[ANIM_MOVE].duration_ms = 140;
 	options.animations[ANIM_RESIZE].duration_ms = 140;
 	options.animations[ANIM_WORKSPACE].duration_ms = 320;
-	options.animations[ANIM_WORKSPACE].style = STYLE_WORKSPACE_SWEEP;
+	options.animations[ANIM_WORKSPACE].style = STYLE_WORKSPACE_PUSH;
 	options.animations[ANIM_WORKSPACE].initial_opacity = 0;
 	options.animations[ANIM_WORKSPACE].curve = CURVE_EASE_IN_OUT;
 	options.animations[ANIM_SCRATCHPAD].style = STYLE_ZOOM;
@@ -843,6 +847,9 @@ static void snapshot_buffer(struct wlr_scene_buffer *source, int x, int y, void 
 	part->opacity = source->opacity;
 	part->x = x;
 	part->y = y;
+	part->source = source->src_box;
+	if (wlr_fbox_empty(&part->source)) part->source = (struct wlr_fbox){0, 0, buffer->width, buffer->height};
+	part->transform = source->transform;
 	part->width = source->dst_width;
 	part->height = source->dst_height;
 	part->buffer->node.data = part;
@@ -865,6 +872,43 @@ static void snapshot_buffer(struct wlr_scene_buffer *source, int x, int y, void 
 	snapshot->remaining_pixels -= pixels;
 }
 
+static void snapshot_tree(struct wlr_scene_node *node, int x, int y, struct snapshot *snapshot) {
+	if (!node->enabled || snapshot->failed) return;
+	x += node->x; y += node->y;
+	if (node->type == WLR_SCENE_NODE_TREE) {
+		struct wlr_scene_tree *tree = wlr_scene_tree_from_node(node);
+		struct wlr_scene_node *child;
+		wl_list_for_each(child, &tree->children, link) snapshot_tree(child, x, y, snapshot);
+	} else if (node->type == WLR_SCENE_NODE_BUFFER) {
+		snapshot_buffer(wlr_scene_buffer_from_node(node), x, y, snapshot);
+	} else if (node->type == WLR_SCENE_NODE_RECT) {
+		struct wlr_scene_rect *rect = wlr_scene_rect_from_node(node);
+		if (rect->width <= 0 || rect->height <= 0 || rect->color[3] == 0) return;
+		struct ghost *ghost = snapshot->ghost;
+		if (ghost->count >= MAX_GHOST_BUFFERS || snapshot->remaining_pixels == 0) { snapshot->failed = true; return; }
+		struct effect_texture *texture = texture_create(1, 1);
+		struct ghost_part *part = calloc(1, sizeof(*part));
+		if (texture == NULL || part == NULL) {
+			if (texture) wlr_buffer_drop(&texture->base);
+			free(part); snapshot->failed = true; return;
+		}
+		uint32_t color = (uint32_t)lround(rect->color[3] * 255) << 24;
+		for (int i = 0; i < 3; ++i) color |= (uint32_t)lround(rect->color[i] * rect->color[3] * 255) << (16 - 8 * i);
+		texture->pixels[0] = color;
+		part->buffer = wlr_scene_buffer_create(ghost->tree, &texture->base);
+		wlr_buffer_drop(&texture->base);
+		if (part->buffer == NULL) { free(part); snapshot->failed = true; return; }
+		part->x = x; part->y = y; part->width = rect->width; part->height = rect->height;
+		part->source = (struct wlr_fbox){0, 0, 1, 1}; part->opacity = 1;
+		part->buffer->node.data = part;
+		part->buffer->point_accepts_input = ignore_input;
+		listen_for(&part->buffer->node.events.destroy, &part->destroy, ghost_part_destroy);
+		wlr_scene_node_set_position(&part->buffer->node, x, y);
+		wlr_scene_buffer_set_dest_size(part->buffer, rect->width, rect->height);
+		ghost->count++; ghost->pixels++; snapshot->remaining_pixels--;
+	}
+}
+
 void effects_schedule(struct wlr_output *output) {
 	if (output != NULL && output->enabled) {
 		wlr_output_schedule_frame(output);
@@ -882,7 +926,7 @@ static void expire_ghosts(struct server *server, uint64_t now) {
 	}
 }
 
-void effects_snapshot(struct server *server, struct wlr_output *output,
+bool effects_snapshot(struct server *server, struct wlr_output *output,
 		struct wlr_scene_tree *content, struct appearance from, int dx, int dy,
 		enum animation_event event, struct wlr_scene_tree *parent,
 		const struct animation_settings *override) {
@@ -890,20 +934,20 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 	uint64_t now = animation_now();
 	if (settings->duration_ms == 0 || server->ghost_layer == NULL || now == 0 || server->stopping || output == NULL ||
 			!output->enabled || from.opacity == 0) {
-		return;
+		return false;
 	}
 	expire_ghosts(server, now);
 	if (server->ghost_count >= MAX_GHOSTS) {
-		return;
+		return false;
 	}
 	struct ghost *ghost = calloc(1, sizeof(*ghost));
 	if (ghost == NULL) {
-		return;
+		return false;
 	}
 	ghost->tree = wlr_scene_tree_create(parent != NULL ? parent : server->ghost_layer);
 	if (ghost->tree == NULL) {
 		free(ghost);
-		return;
+		return false;
 	}
 	ghost->output = output;
 	ghost->workspace = event == ANIM_WORKSPACE;
@@ -931,11 +975,12 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 		.ghost = ghost,
 		.remaining_pixels = MAX_GHOST_PIXELS - server->ghost_pixels,
 	};
-	wlr_scene_node_for_each_buffer(&content->node, snapshot_buffer, &snapshot);
+	if (event == ANIM_WORKSPACE) snapshot_tree(&content->node, 0, 0, &snapshot);
+	else wlr_scene_node_for_each_buffer(&content->node, snapshot_buffer, &snapshot);
 	if (snapshot.failed || ghost->count == 0) {
 		wlr_scene_node_destroy(&ghost->tree->node);
 		free(ghost);
-		return;
+		return false;
 	}
 	wlr_log(WLR_DEBUG, "Retained %zu buffers for animation event %u", ghost->count, (unsigned int)event);
 	server->ghost_count++;
@@ -943,6 +988,27 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 	wl_list_insert(&server->ghosts, &ghost->link);
 	animation_start(&ghost->motion, now, settings);
 	effects_schedule(output);
+	return true;
+}
+
+bool effects_workspace_snapshot(struct server *server, struct wlr_output *output,
+		struct wlr_scene_tree *tree, struct appearance from, int dx, int dy,
+		const struct animation_settings *settings, bool incoming, uint64_t started) {
+	if (!effects_snapshot(server, output, tree, from, dx, dy, ANIM_WORKSPACE, NULL, settings)) return false;
+	struct ghost *ghost = wl_container_of(server->ghosts.next, ghost, link);
+	ghost->desktop = true;
+	ghost->incoming = incoming;
+	ghost->motion.started = started;
+	wlr_output_layout_get_box(server->output_layout, output, &ghost->bounds);
+	/* The iterator includes the root node's own position, but no ancestors. */
+	struct wlr_scene_node *node;
+	wl_list_for_each(node, &ghost->tree->children, link) {
+		struct wlr_scene_buffer *buffer = wlr_scene_buffer_from_node(node);
+		struct ghost_part *part = buffer->node.data;
+		part->x -= tree->node.x;
+		part->y -= tree->node.y;
+	}
+	return true;
 }
 
 static void destroy_ghost(struct server *server, struct ghost *ghost) {
@@ -968,22 +1034,46 @@ void effects_clear_snapshots(struct server *server, struct wlr_output *output) {
 struct ghost_frame {
 	double progress, scale, opacity, end_opacity;
 	bool fade;
+	struct ghost *ghost;
 };
 
 static void animate_ghost_buffer(struct wlr_scene_buffer *buffer, int x, int y, void *data) {
-	(void)x;
-	(void)y;
+	(void)x; (void)y;
 	struct ghost_part *part = buffer->node.data;
 	struct ghost_frame *frame = data;
-	if (frame->fade) {
-		wlr_scene_buffer_set_opacity(buffer, opacity_mix(part->opacity, frame->end_opacity, frame->opacity));
+	struct ghost *ghost = frame->ghost;
+	float opacity = frame->fade ? opacity_mix(part->opacity, frame->end_opacity, frame->opacity) : part->opacity;
+	if (ghost->desktop && ghost->incoming && frame->fade) {
+		opacity = opacity_mix(part->opacity * ghost->motion.initial_opacity, part->opacity, frame->opacity);
 	}
-	if (frame->scale != 1 && part->width > 0 && part->height > 0) {
-		wlr_scene_node_set_position(&buffer->node, (int)lround(part->x * frame->scale),
-			(int)lround(part->y * frame->scale));
-		wlr_scene_buffer_set_dest_size(buffer, scaled_size(part->width, frame->scale),
-			scaled_size(part->height, frame->scale));
+	struct wlr_box full = {
+		.x = (int)lround(part->x * frame->scale), .y = (int)lround(part->y * frame->scale),
+		.width = scaled_size(part->width, frame->scale), .height = scaled_size(part->height, frame->scale),
+	};
+	struct wlr_box shown = full;
+	struct wlr_fbox source = part->source;
+	if (ghost->desktop) {
+		struct wlr_box bounds = ghost->bounds;
+		bounds.x -= ghost->tree->node.x;
+		bounds.y -= ghost->tree->node.y;
+		if (!wlr_box_intersection(&shown, &full, &bounds)) {
+			wlr_scene_buffer_set_opacity(buffer, 0);
+			return;
+		}
+		struct wlr_fbox crop = {
+			(double)(shown.x - full.x) / full.width, (double)(shown.y - full.y) / full.height,
+			(double)shown.width / full.width, (double)shown.height / full.height,
+		};
+		wlr_fbox_transform(&crop, &crop, wlr_output_transform_invert(part->transform), 1, 1);
+		source.x += crop.x * source.width;
+		source.y += crop.y * source.height;
+		source.width *= crop.width;
+		source.height *= crop.height;
 	}
+	wlr_scene_node_set_position(&buffer->node, shown.x, shown.y);
+	wlr_scene_buffer_set_source_box(buffer, &source);
+	wlr_scene_buffer_set_dest_size(buffer, shown.width, shown.height);
+	wlr_scene_buffer_set_opacity(buffer, opacity);
 }
 
 bool effects_frame(struct server *server, struct wlr_output *output, uint64_t now) {
@@ -1003,11 +1093,12 @@ bool effects_frame(struct server *server, struct wlr_output *output, uint64_t no
 			continue;
 		}
 		wlr_scene_node_set_position(&ghost->tree->node,
-			ghost->x + (int)lround(ghost->dx * progress),
-			ghost->y + (int)lround(ghost->dy * progress));
+			ghost->x + (int)lround(ghost->dx * (ghost->incoming ? 1 - progress : progress)),
+			ghost->y + (int)lround(ghost->dy * (ghost->incoming ? 1 - progress : progress)));
 		struct ghost_frame frame = {
 			.progress = progress,
-			.scale = fmax(0.01, 1 + (ghost->target_scale - 1) * progress),
+			.scale = fmax(0.01, 1 + (ghost->target_scale - 1) * (ghost->incoming ? 1 - progress : progress)),
+			.ghost = ghost,
 			.fade = ghost->fade,
 			.opacity = animation_opacity_progress(&ghost->motion, now),
 			.end_opacity = ghost->motion.end_opacity,
