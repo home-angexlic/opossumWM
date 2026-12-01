@@ -80,15 +80,16 @@ end_opacity = 0.0
 # damping = 6
 
 # Workspace switching uses its own effect, duration, and curve.
-# Styles: workspace-sweep, workspace-lift, workspace-crossfade, workspace-focus.
+# Styles: workspace-push, workspace-cover, workspace-sweep, workspace-lift,
+#         workspace-crossfade, workspace-focus.
 [animations.workspace]
 enabled = true
-style = "workspace-sweep"
+style = "workspace-push"
 duration_ms = 320
 speed = 1.0
 easing = "ease-in-out"
 direction = "auto"
-distance = 160
+# distance = 160              # Sweep/lift only; push/cover travel a full monitor.
 # zoom_ratio = 0.9             # Scaling styles only; workspaces cap this at 1.
 initial_opacity = 0.0          # Begin fully hidden; outgoing workspace fades away.
 # end_opacity = 0.0

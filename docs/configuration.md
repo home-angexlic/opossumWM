@@ -84,7 +84,7 @@ Blur applies behind floating windows on SceneFX. Radius ranges from 1 to 30, pas
 
 The shipped config lists `[animations.window_open]`, `[animations.window_close]`, and `[animations.workspace]` explicitly, with separate styles, durations, and easing controls. Change those existing sections directly. The optional `[animations.window]` shorthand remains supported for shared opening and closing defaults.
 
-By default, windows zoom in over 200 ms and shrink/fade out over 160 ms. Workspace switching uses its own 320 ms directional sweep with fading and smooth acceleration/deceleration. Workspace movement stays within the output bounds on multi-monitor layouts.
+By default, windows zoom in over 200 ms and shrink/fade out over 160 ms. Workspace switching uses its own 320 ms full-monitor push with smooth acceleration/deceleration. Workspace movement stays within the output bounds on multi-monitor layouts.
 
 ```toml
 [animations.window]
@@ -109,7 +109,7 @@ initial_opacity = 0.0
 | `stiffness`, `damping` | Spring curve parameters. Stiffness ranges from 1 to 900 and damping from 1 to 30. |
 | `enabled` | `true` or `false`. Global `false` disables all events. |
 
-Use `window` for shared opening and closing settings. A `window_open` or `window_close` table overrides individual fields for that event. Window effects support `slide`, `fade`, `zoom`, `pop`, `scale`, `slide-fade`, `slide-zoom`, and `expand`. Workspace effects have their own names: `workspace-sweep`, `workspace-lift`, `workspace-crossfade`, and `workspace-focus`. Other event tables are `window_move`, `window_resize`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. For slides, choose a `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. For a slide, set `distance` from 0 to 512 logical pixels in the event table. Zero chooses the event’s default distance. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
+Use `window` for shared opening and closing settings. A `window_open` or `window_close` table overrides individual fields for that event. Window effects support `slide`, `fade`, `zoom`, `pop`, `scale`, `slide-fade`, `slide-zoom`, and `expand`. Workspace effects have their own names: `workspace-push`, `workspace-cover`, `workspace-sweep`, `workspace-lift`, `workspace-crossfade`, and `workspace-focus`. Other event tables are `window_move`, `window_resize`, `fullscreen`, `maximize`, `floating`, `focus`, and `scratchpad`. For slides, choose a `direction` of `auto`, `up`, `down`, `left`, or `right`. The string shorthand such as `window_close = "fade"` sets only the style. Shift/Ctrl plus arrows can animate move and resize. For a slide, set `distance` from 0 to 512 logical pixels in the event table. Zero chooses the event’s default distance. Pointer drags follow the pointer directly. Rofi fades in using the window-open timing and uses the window-close effect on dismissal by default. Give it separate settings with `launcher_open` and `launcher_close`. The opening effect supports `slide` and `fade`. The closing effect also supports `zoom`, `pop`, and `scale`. Set a duration of zero to skip an effect.
 
 ```toml
 [animations.launcher_open]
@@ -370,8 +370,29 @@ Workspace transitions are separate from window opening/closing. Global animation
 | `workspace-crossfade` | Changes between workspace contents without moving or resizing windows. |
 | `workspace-focus` | Scales the layout around the monitor center while fading, preserving the relationship between tiles. Default starting/ending scale: 92%. |
 
-`direction` overrides the automatic direction for sweep/lift; `distance` controls travel. Multi-monitor safety can shorten travel near an edge; the fade remains visible even when no movement fits. Focus transitions cap `zoom_ratio` at 1 to avoid growing beyond the monitor. These effects use the existing bounded snapshot budget, with no background animation loop once the transition ends.
+`direction` overrides the automatic direction for sweep/lift; `distance` controls travel. Workspace snapshots are clipped to their monitor, so all tiles can share the same travel distance without entering another output. Focus transitions cap `zoom_ratio` at 1 to avoid growing beyond the monitor. These effects use the existing bounded snapshot budget, with no background animation loop once the transition ends.
 
 Older workspace style names are accepted for compatibility: `slide`, `slide-fade`, and `slide-zoom` map to sweep; `fade` maps to crossfade; `zoom`, `pop`, and `scale` map to focus. New workspace names cannot be used as window effects. Existing user configurations remain authoritative: change the existing `[animations.workspace]` section to try the new defaults, rather than adding a duplicate section.
 
 Window pop now begins at 88% rather than 69%; scale starts at 82% rather than 50%; expand starts at 106% rather than 110%. Scale also fades, avoiding a sudden cut at the end. Default closing uses a 160 ms zoom with `ease-in`, accelerating away instead of slowing down before disappearing. Opening and closing remain independently configurable. Saving applies changes automatically when `general.reload_on_save` is enabled.
+
+## Desktop-style workspace motion in 0.7.0-31
+
+The new default `workspace-push` moves one desktop out while the next enters from the opposite edge. Both remain opaque: this avoids the overlapping translucent windows visible in older workspace effects. `workspace-cover` keeps the outgoing desktop stationary while the next slides over it. When switching to an empty workspace, cover slides the old contents away instead.
+
+```toml
+[animations.workspace]
+enabled = true
+style = "workspace-push"       # Or workspace-cover
+duration_ms = 320
+easing = "ease-in-out"
+direction = "auto"            # Also up, down, left, right
+```
+
+Push and cover always travel the monitor's full width (or height for vertical directions). `distance`, opacity settings, and `zoom_ratio` do not affect them. Use `duration_ms`, `speed`, `easing`, and `direction` to customize their motion. The existing sweep, lift, crossfade, and focus options remain available.
+
+Workspace transitions now use one shared clock, settled layout geometry, and monitor-clipped snapshots for both outgoing and incoming contents. Borders move with the windows. This prevents individual tiles from using different edge-limited offsets, prevents movement into a neighboring monitor, and avoids window-open animations during a workspace switch. The panel and wallpaper stay stationary.
+
+Snapshots are temporary and bounded by the existing resource limits. If a buffer is not ready or a snapshot cannot fit the budget, the switch falls back to the settled workspace rather than leaving a blank or partial animation. Dragging a window between workspaces switches directly so the dragged window continues to follow the pointer. Rapid workspace changes and config reloads release the old transition and restore live windows. No animation frames are scheduled once the transition ends.
+
+Your existing config is preserved. To try the new default, edit the existing workspace section instead of adding a duplicate. Save to reload on versions supporting `general.reload_on_save`, or press Super+Shift+R. After updating the executable, restart the session once.

@@ -66,7 +66,7 @@ int main(void) {
 	config_finish(&config);
 	load(&config, "[animations]\nduration_ms=900\nspeed=2\neasing='bounce'\n[animations.window]\nstyle='pop'\n");
 	value = config.effects.animations[ANIM_WORKSPACE];
-	assert(value.style == STYLE_WORKSPACE_SWEEP && value.duration_ms == 320 && value.curve == CURVE_EASE_IN_OUT);
+	assert(value.style == STYLE_WORKSPACE_PUSH && value.duration_ms == 320 && value.curve == CURVE_EASE_IN_OUT);
 	config_finish(&config);
 	load(&config, "[animations.workspace]\nstyle='workspace-lift'\nduration_ms=420\n");
 	assert(config.effects.animations[ANIM_WORKSPACE].style == STYLE_WORKSPACE_LIFT);

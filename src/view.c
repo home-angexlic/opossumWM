@@ -49,12 +49,11 @@ struct view {
 	struct wl_listener foreign_activate;
 	struct window_style style;
 	struct animation motion, focus_motion;
+	uint64_t workspace_snapshot_until;
 	struct appearance visual, from;
 	float focus_mix, focus_start, focus_target, opacity;
 	bool revealing;
-	bool workspace_motion;
 	enum animation_event reveal_event;
-	int reveal_x, reveal_y;
 	struct wlr_output *output;
 	unsigned int workspace;
 	bool mapped, floating, scratch_hidden, border, allow_fullscreen;
@@ -87,7 +86,7 @@ struct popup {
 };
 
 static bool visible(struct view *view) {
-	return view != NULL && view->mapped && view->tree->node.enabled;
+	return view != NULL && view->mapped && (view->tree->node.enabled || view->workspace_snapshot_until != 0);
 }
 
 #ifdef WLR_HAS_XWAYLAND
@@ -472,49 +471,16 @@ static void animate_focus(struct view *view, bool focused) {
 
 static void set_shown(struct view *view, bool shown) {
 	if (!shown) {
+		view->workspace_snapshot_until = 0;
 		view->motion.duration = 0;
 		view->focus_motion.duration = 0;
 		view->focus_mix = view->focus_target;
 	}
-	wlr_scene_node_set_enabled(&view->tree->node, shown);
+	wlr_scene_node_set_enabled(&view->tree->node, shown && view->workspace_snapshot_until == 0);
 }
 
 static int clamp(int value, int low, int high) {
 	return value < low ? low : value > high ? high : value;
-}
-
-static void contain_workspace_slide(struct view *view, struct appearance visual,
-		int *dx, int *dy, bool outgoing) {
-	struct server *server = view->server;
-	if ((*dx == 0 && *dy == 0) || wl_list_length(&server->outputs) < 2) {
-		return;
-	}
-	struct wlr_box bounds;
-	wlr_output_layout_get_box(server->output_layout, view->output, &bounds);
-	int width = (int)lround(visual.box.width * visual.scale);
-	int height = (int)lround(visual.box.height * visual.scale);
-	int margin = server->config.effects.border_size + (view->floating && server->config.effects.shadows ? server->config.effects.shadow_size : 0);
-	int left = clamp(visual.box.x - bounds.x - margin, 0, INT_MAX);
-	int top = clamp(visual.box.y - bounds.y - margin, 0, INT_MAX);
-	int right = clamp(bounds.x + bounds.width - visual.box.x - width - margin, 0, INT_MAX);
-	int bottom = clamp(bounds.y + bounds.height - visual.box.y - height - margin, 0, INT_MAX);
-	const struct animation_settings *settings = &server->config.effects.animations[ANIM_WORKSPACE];
-	if (settings->curve == CURVE_SPRING || settings->curve == CURVE_BEZIER || settings->style == STYLE_POP) {
-		/* Curves with overshoot need room on both sides of the target. */
-		if (outgoing) {
-			left /= 2;
-			top /= 2;
-			right /= 2;
-			bottom /= 2;
-		} else {
-			left = clamp(left, 0, right);
-			top = clamp(top, 0, bottom);
-			right = left;
-			bottom = top;
-		}
-	}
-	*dx = clamp(*dx, -left, right);
-	*dy = clamp(*dy, -top, bottom);
 }
 
 static void configure_view(struct view *view, struct wlr_box box);
@@ -528,7 +494,6 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 		event = view->reveal_event;
 	}
 	struct animation_settings resolved = view_animation(view, event);
-	if (event == ANIM_WORKSPACE && resolved.zoom_ratio > 1) { resolved.zoom_ratio = 1; }
 	const struct animation_settings *settings = &resolved;
 	if (!visible(view) || !changed || server->drag_view == view ||
 			server->split_drag_output == view->output || settings->duration_ms == 0) {
@@ -545,25 +510,13 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 	view->from = view->visual;
 	if (revealing) {
 		view->from = appearance_scaled(target, settings->zoom_ratio > 0 && animation_window_scale(settings->style) != 1 ? settings->zoom_ratio : animation_window_scale(settings->style));
-		if (event == ANIM_WORKSPACE && settings->style == STYLE_WORKSPACE_FOCUS) {
-			struct wlr_box bounds;
-			wlr_output_layout_get_box(server->output_layout, view->output, &bounds);
-			view->from = appearance_workspace_scaled(target, bounds, view->from.scale);
-		}
 		view->from.opacity = animation_fades(settings->style) ? settings->initial_opacity : 1;
 		int dx, dy;
-		if (event == ANIM_WORKSPACE) {
-			dx = view->reveal_x;
-			dy = view->reveal_y;
-			contain_workspace_slide(view, view->from, &dx, &dy, false);
-		} else {
-			animation_offset(settings, 0, 48, &dx, &dy);
-		}
+		animation_offset(settings, 0, 48, &dx, &dy);
 		view->from.box.x += dx;
 		view->from.box.y += dy;
 	}
 	view->revealing = false;
-	view->workspace_motion = event == ANIM_WORKSPACE;
 	animation_start(&view->motion, animation_now(), settings);
 	if (revealing && settings->style == STYLE_POP && settings->curve == CURVE_EASE_OUT) {
 		view->motion.curve = CURVE_POP;
@@ -582,6 +535,12 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 		if (output != view->output || !visible(view)) {
 			continue;
 		}
+		if (view->workspace_snapshot_until != 0) {
+			if (now < view->workspace_snapshot_until) { more = true; continue; }
+			view->workspace_snapshot_until = 0;
+			wlr_scene_node_set_enabled(&view->tree->node, true);
+			style_view(view);
+		}
 		bool focus_changed = view->focus_motion.duration != 0;
 		if (focus_changed) {
 			double progress = animation_progress(&view->focus_motion, now);
@@ -590,7 +549,6 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 		if (view->motion.duration != 0) {
 			double opacity_progress = animation_opacity_progress(&view->motion, now);
 			double progress = animation_progress(&view->motion, now);
-			if (view->workspace_motion) { progress = fmax(0, fmin(1, progress)); }
 			/* A scale overshoot can cross into another output beside the tile. */
 			if (progress > 1 && view->from.scale < 1 && wl_list_length(&server->outputs) > 1) {
 				progress = 1;
@@ -893,7 +851,7 @@ static void view_layout_begin(const struct config *config, struct layout *layout
 	layout->inner_gap_y = iy;
 }
 
-static void reflow_output(struct output *output, enum animation_event event, int dx, int dy) {
+static void reflow_output(struct output *output, enum animation_event event) {
 	struct server *server = output->server;
 	struct view *view, *fullscreen = NULL;
 	size_t tiled = 0;
@@ -933,12 +891,6 @@ static void reflow_output(struct output *output, enum animation_event event, int
 			if (parent->scratch_hidden) {
 				shown = false;
 			}
-		}
-		if (shown && !visible(view) && event == ANIM_WORKSPACE) {
-			view->revealing = true;
-			view->reveal_event = ANIM_WORKSPACE;
-			view->reveal_x = dx;
-			view->reveal_y = dy;
 		}
 		set_shown(view, shown);
 		struct wlr_scene_tree *layer = above_fullscreen ? server->fullscreen_layer :
@@ -994,13 +946,24 @@ static void reflow(struct server *server, enum animation_event event) {
 	struct output *output;
 	wl_list_for_each(output, &server->outputs, link) {
 		if (output->device->enabled) {
-			reflow_output(output, event, 0, 0);
+			reflow_output(output, event);
 		}
 	}
 	finish_reflow(server);
 }
 
+static void finish_workspace_snapshots(struct server *server, struct wlr_output *output) {
+	struct view *view;
+	wl_list_for_each(view, &server->views, link) {
+		if (view->workspace_snapshot_until && (output == NULL || view->output == output)) {
+			view->workspace_snapshot_until = 0;
+			wlr_scene_node_set_enabled(&view->tree->node, true);
+		}
+	}
+}
+
 void view_update_config(struct server *server, const struct config *previous) {
+	finish_workspace_snapshots(server, NULL);
 	struct output *output;
 	wl_list_for_each(output, &server->outputs, link) {
 		for (size_t i = 0; i < WORKSPACE_COUNT; ++i) {
@@ -1160,13 +1123,13 @@ static void switch_workspace(struct output *output, unsigned int index, bool foc
 		carry_drag_to(drag, output, index);
 	}
 	if (source != NULL && source != output && source->device->enabled) {
-		reflow_output(source, ANIM_EVENT_COUNT, 0, 0);
+		reflow_output(source, ANIM_EVENT_COUNT);
 	}
 	wlr_log(WLR_DEBUG, "%s workspace %u (was %u)%s", output->device->name,
 		index + 1, output->workspace + 1, carry_drag && drag != NULL ? " carrying a window" : "");
 	if (index == output->workspace) {
 		if (carry_drag && drag != NULL) {
-			reflow_output(output, ANIM_EVENT_COUNT, 0, 0);
+			reflow_output(output, ANIM_EVENT_COUNT);
 		}
 		finish_reflow(server);
 		return;
@@ -1176,24 +1139,61 @@ static void switch_workspace(struct output *output, unsigned int index, bool foc
 		view_end_drag(server, false);
 	}
 	const struct animation_settings *settings = &server->config.effects.animations[ANIM_WORKSPACE];
-	int dx, dy;
-	animation_offset(settings, index > output->workspace ? 160 : -160, 0, &dx, &dy);
+	finish_workspace_snapshots(server, output->device);
 	effects_clear_snapshots(server, output->device);
-	output->workspace = index;
+	uint64_t started = animation_now();
+	bool animate = settings->duration_ms != 0 && started != 0 && drag == NULL;
+	bool complete = true;
+	int dx, dy;
+	struct animation_settings travel = *settings;
+	bool page = settings->style == STYLE_WORKSPACE_PUSH || settings->style == STYLE_WORKSPACE_COVER;
+	if (page) { travel.style = STYLE_SLIDE; travel.distance = 0; }
+	struct wlr_box bounds;
+	wlr_output_layout_get_box(server->output_layout, output->device, &bounds);
+	animation_offset(&travel, index > output->workspace ? (page ? bounds.width : 160) : -(page ? bounds.width : 160), 0, &dx, &dy);
+	if (page && dy != 0) dy = dy > 0 ? bounds.height : -bounds.height;
 	struct view *view;
-	wl_list_for_each_reverse(view, &server->views, link) {
-		if (view->output == output->device && !on_workspace(view, output)) {
-			if (settings->duration_ms != 0 && visible(view)) {
-				int exit_x = -dx, exit_y = -dy;
-				contain_workspace_slide(view, view->visual, &exit_x, &exit_y, true);
-				effects_snapshot(server, view->output, view->content, view->visual,
-					exit_x, exit_y, ANIM_WORKSPACE, NULL, NULL);
-			}
-			set_shown(view, false);
+	bool incoming_windows = false;
+	wl_list_for_each(view, &server->views, link) {
+		if (view->mapped && view->output == output->device && !view->scratch_hidden && view->workspace == index) incoming_windows = true;
+	}
+	/* Preserve the current stacking order. All windows use one clock and one
+	 * monitor-relative transform; they never play window-open effects here. */
+	wl_list_for_each(view, &server->views, link) {
+		if (view->output == output->device && visible(view) && animate) {
+			int exit_x = settings->style == STYLE_WORKSPACE_COVER && incoming_windows ? 0 : -dx;
+			int exit_y = settings->style == STYLE_WORKSPACE_COVER && incoming_windows ? 0 : -dy;
+			complete &= effects_workspace_snapshot(server, view->output, view->tree, view->visual,
+				exit_x, exit_y, settings, false, started);
 		}
 	}
+	output->workspace = index;
+	wl_list_for_each(view, &server->views, link) {
+		if (view->output == output->device && !on_workspace(view, output)) set_shown(view, false);
+	}
 	workspace_update_active(output);
-	reflow_output(output, ANIM_WORKSPACE, dx, dy);
+	/* Settle incoming geometry first. Only the workspace snapshots move. */
+	reflow_output(output, ANIM_EVENT_COUNT);
+	wl_list_for_each(view, &server->views, link) {
+		if (view->output != output->device || !visible(view)) continue;
+		view->revealing = false;
+		view->motion.duration = 0;
+		apply_visual(view, (struct appearance){.box = view->box, .scale = 1, .opacity = 1});
+		if (animate && complete && effects_workspace_snapshot(server, view->output, view->tree, view->visual,
+				dx, dy, settings, true, started)) {
+			view->workspace_snapshot_until = started + (uint64_t)settings->duration_ms * UINT64_C(1000000);
+			wlr_scene_node_set_enabled(&view->tree->node, false);
+		} else if (animate) {
+			complete = false;
+		}
+	}
+	/* Resource limits or an unready client buffer must never leave a blank
+	 * desktop or only half a transition. Fall back to the settled workspace. */
+	if (!complete) {
+		effects_clear_snapshots(server, output->device);
+		finish_workspace_snapshots(server, output->device);
+	}
+
 	finish_reflow(server);
 }
 
@@ -1248,7 +1248,7 @@ void view_promote_to_master(struct server *server) {
 			if (first != view) {
 				wl_list_remove(&view->link);
 				wl_list_insert(first->link.prev, &view->link);
-				reflow_output(output, ANIM_EVENT_COUNT, 0, 0);
+				reflow_output(output, ANIM_EVENT_COUNT);
 				finish_reflow(server);
 			}
 			return;
@@ -1265,7 +1265,7 @@ void view_adjust_master_count(struct server *server, int amount) {
 	int count = clamp(ws->master_count + amount, 0, MASTER_COUNT_MAX);
 	if (ws->layout == LAYOUT_MASTER && count != ws->master_count) {
 		ws->master_count = count;
-		reflow_output(output, ANIM_EVENT_COUNT, 0, 0);
+		reflow_output(output, ANIM_EVENT_COUNT);
 		finish_reflow(server);
 	}
 }
@@ -1344,7 +1344,6 @@ static void animate_hide(struct view *view, enum animation_event event) {
 	if (visible(view)) {
 		struct server *server = view->server;
 		struct animation_settings resolved = view_animation(view, event);
-	if (event == ANIM_WORKSPACE && resolved.zoom_ratio > 1) { resolved.zoom_ratio = 1; }
 		const struct animation_settings *settings = &resolved;
 		int dx, dy;
 		animation_offset(settings, 0, 48, &dx, &dy);
@@ -1588,7 +1587,7 @@ void view_apply_split_drag(struct output *output) {
 	struct workspace *workspace = &output->workspaces[output->workspace];
 	if (workspace->split != server->split_drag_pending) {
 		workspace->split = server->split_drag_pending;
-		reflow_output(output, ANIM_RESIZE, 0, 0);
+		reflow_output(output, ANIM_RESIZE);
 	}
 }
 
