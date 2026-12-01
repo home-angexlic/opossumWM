@@ -1,3 +1,19 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-exec opossumwm --tty --desktop "$@"
+binary=$(command -v opossumwm) || {
+ echo "opossumWM: compositor executable is missing. Reinstall using ./install.sh from your checkout." >&2
+ exit 127
+}
+if [ ! -s "$binary" ] || [ ! -x "$binary" ]; then
+ echo "opossumWM: $binary is empty or not executable. Repair using ./install.sh from your checkout." >&2
+ exit 126
+fi
+version=$("$binary" --version 2>&1) || {
+ printf 'opossumWM: executable failed its startup check: %s\n' "$version" >&2
+ exit 126
+}
+case "$version" in
+ "opossumWM "*) ;;
+ *) echo "opossumWM: invalid executable (no version output). Repair using ./install.sh from your checkout." >&2; exit 126 ;;
+esac
+exec "$binary" --tty --desktop "$@"

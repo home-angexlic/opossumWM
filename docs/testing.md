@@ -121,3 +121,9 @@ This checks that creating an xdg-dialog object does not float a normal GTK4 main
 ### Workspace transition regression check
 
 `xvfb-run -a bash tests/workspace-animation-smoke.sh build/opossumwm` renders push, cover, sweep, lift, crossfade, and focus transitions through a Weston parent. It verifies intermediate pixels in both directions, distinct horizontal/vertical and crossfade/focus frames, final geometry, rapid-switch recovery, and config-save reload without restarting. Set `OPOSSUM_TEST_TWO_OUTPUTS=1` and give Xvfb a `1700x700x24` screen to also verify that every intermediate frame leaves a neighboring output unchanged. Requires Weston, Xvfb, xdotool, Foot, Grim, and Python Pillow. `tests/config-reload-smoke.sh` additionally checks included files, atomic saves, invalid-edit recovery, and disabling/re-enabling automatic reload.
+
+### Arch installer repair regression
+
+`bash tests/session-launcher.sh` verifies that the session launcher rejects missing, empty, and silently invalid executables, and forwards normal session arguments correctly.
+
+`tests/arch-install-repair.sh CHECKOUT` is destructive and refuses to run without root and `OPOSSUM_TEST_DISPOSABLE=1`. Use only a disposable Arch container with build/runtime dependencies installed, no existing opossumWM installation, a checkout readable by `nobody`, and passwordless sudo configured for that test account (the account must not be expired). It reproduces zero-length unowned files, a corrupt cached archive, and truncated installed files. It verifies backup and recovery through real makepkg/pacman transactions, then checks that a simulated foreign package owner blocks replacement. Never run this regression on a personal installation.

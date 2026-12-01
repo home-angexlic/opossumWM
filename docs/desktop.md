@@ -138,3 +138,15 @@ The regression test transfers a ZIP archive between two separate native Wayland 
 Direct desktop startup now starts/restarts the wlr backend before the portal frontend, after importing the current session environment. The packaged wlr configuration caps full-monitor capture at 60 FPS to avoid capturing at a high-refresh monitor's unrestricted rate. Individual-window capture uses a 30 FPS cadence measured from render start, rather than adding a full 33 ms delay after every request. Pending requests stay coalesced rather than queueing old frames.
 
 These changes do not verify NVIDIA encoder or network latency. If Vesktop logs that Wayland is incompatible with Vulkan, test a fresh launch with `vesktop --disable-features=Vulkan` to distinguish application renderer settings from portal capture. Existing per-user portal configuration overrides the packaged file; check its `max_fps` when comparing results.
+
+## Repairing or updating an Arch installation
+
+From the Git checkout, use `git pull --ff-only` followed by `./install.sh`. Run the installer as your normal user. It requests sudo for dependency installation, backing up conflicting files, and pacman installation.
+
+The installer never reuses old package archives or staging directories. It builds in a fresh temporary directory, runs the package tests, validates package metadata and ELF binaries, checks `--version`, and validates the bundled TOML before installation. It verifies the installed executable and pacman file integrity afterward. Failed builds retain their directory for diagnosis.
+
+If old unowned opossumWM files conflict, it backs them up under `/var/backups/opossumwm/` before replacing only those exact package paths. It refuses to overwrite a file owned by a different package. It does not alter `~/.config/opossumwm` or delete your old checkout/build files. Debug packages are disabled by default; previously installed debug packages can remain but are not needed to run the compositor.
+
+`makepkg -si` can reuse an existing archive, even when it is damaged. For manual builds, `makepkg -Cfsi` forces rebuilding, but does not repair unowned filesystem conflicts. Prefer the installer for recovery. Missing metadata, zero-length binaries, and unowned package files can follow an interrupted write, a filesystem/storage problem, or an earlier manual installation; the error alone does not establish which occurred.
+
+The session launcher now reports empty, missing, or invalid compositor executables instead of silently returning to the TTY. If corruption returns after a verified install, check free disk space and filesystem/storage errors rather than repeatedly reinstalling.
