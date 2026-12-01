@@ -545,7 +545,11 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 	view->from = view->visual;
 	if (revealing) {
 		view->from = appearance_scaled(target, settings->zoom_ratio > 0 && animation_window_scale(settings->style) != 1 ? settings->zoom_ratio : animation_window_scale(settings->style));
-		bool workspace_slide = event == ANIM_WORKSPACE && settings->style == STYLE_SLIDE;
+		if (event == ANIM_WORKSPACE && settings->style == STYLE_WORKSPACE_FOCUS) {
+			struct wlr_box bounds;
+			wlr_output_layout_get_box(server->output_layout, view->output, &bounds);
+			view->from = appearance_workspace_scaled(target, bounds, view->from.scale);
+		}
 		view->from.opacity = animation_fades(settings->style) ? settings->initial_opacity : 1;
 		int dx, dy;
 		if (event == ANIM_WORKSPACE) {
@@ -554,12 +558,6 @@ static void animate_geometry(struct view *view, struct wlr_box box, bool changed
 			contain_workspace_slide(view, view->from, &dx, &dy, false);
 		} else {
 			animation_offset(settings, 0, 48, &dx, &dy);
-		}
-		if (workspace_slide && dx == 0 && dy == 0) {
-			view->revealing = false;
-			view->motion.duration = 0;
-			apply_visual(view, target);
-			return;
 		}
 		view->from.box.x += dx;
 		view->from.box.y += dy;
@@ -1179,7 +1177,7 @@ static void switch_workspace(struct output *output, unsigned int index, bool foc
 	}
 	const struct animation_settings *settings = &server->config.effects.animations[ANIM_WORKSPACE];
 	int dx, dy;
-	animation_offset(settings, index > output->workspace ? 112 : -112, 0, &dx, &dy);
+	animation_offset(settings, index > output->workspace ? 160 : -160, 0, &dx, &dy);
 	effects_clear_snapshots(server, output->device);
 	output->workspace = index;
 	struct view *view;
@@ -1188,10 +1186,8 @@ static void switch_workspace(struct output *output, unsigned int index, bool foc
 			if (settings->duration_ms != 0 && visible(view)) {
 				int exit_x = -dx, exit_y = -dy;
 				contain_workspace_slide(view, view->visual, &exit_x, &exit_y, true);
-				if (settings->style != STYLE_SLIDE || exit_x != 0 || exit_y != 0) {
-					effects_snapshot(server, view->output, view->content, view->visual,
-						exit_x, exit_y, ANIM_WORKSPACE, NULL, NULL);
-				}
+				effects_snapshot(server, view->output, view->content, view->visual,
+					exit_x, exit_y, ANIM_WORKSPACE, NULL, NULL);
 			}
 			set_shown(view, false);
 		}

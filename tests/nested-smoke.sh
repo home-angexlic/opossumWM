@@ -513,7 +513,9 @@ easing = "linear"
 [animations.window_open]
 style = "fade"
 [animations.workspace]
-style = "slide"
+style = "workspace-sweep"
+duration_ms = 1600
+easing = "linear"
 TOML
 sed 's/foot -c/foot --maximized -c/' "$runtime/second" >"$runtime/second-maximized"
 chmod +x "$runtime/second-maximized"
@@ -551,13 +553,12 @@ xdotool key super+q
 wait_for_frame solid 300 345
 echo "PASS: opening another window animates the existing tile, and dropping a tile reorders the split"
 
-# Workspace slides move full-opacity content, independently of window fades.
+# Workspace sweeps move and fade independently of window effects.
 xdotool key super+2
-wait_for_frame solid 0 345
+wait_for_frame fade 300 345
 wait_for_frame background 300 345
 xdotool key super+1
-wait_for_frame solid 300 345
-capture_matches background 1070 345
+wait_for_frame fade 300 345
 wait_for_frame solid 1070 345
 xdotool key super+v
 wait_for_frame moving-border 300 345
@@ -585,13 +586,15 @@ easing = "linear"
 [animations.window]
 style = "scale"
 [animations.workspace]
-style = "fade"
+style = "workspace-crossfade"
+duration_ms = 1600
+easing = "linear"
 TOML
 WLR_RENDERER=pixman "$wm" --nested --verbose --config "$log/paired.toml" \
 	--startup "$runtime/first" >"$log/scale.stdout" 2>"$log/scale.log" &
 wm_pid=$!
 wait_log "$log/scale.log" 'Mapped proof.first'
-wait_for_frame solid 550 345
+wait_for_frame fade 550 345
 capture_matches background 24 345
 xdotool mousemove --window "$host_window" 550 345 click 1
 wait_log "$log/alpha.log" 'wl_pointer#[0-9]+.button\('
@@ -603,7 +606,7 @@ xdotool key super+1
 wait_for_frame solid 24 345
 xdotool key super+q
 wait_for_frame background 24 345
-capture_matches solid 700 400
+capture_matches fade 700 400
 wait_for_frame background 700 400
 xdotool key super+shift+Escape
 wait "$wm_pid"

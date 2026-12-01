@@ -10,6 +10,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/util/log.h>
 #ifdef OPOSSUMWM_SCENEFX
 #include <scenefx/render/fx_renderer/fx_renderer.h>
@@ -86,12 +87,14 @@ struct effect_options effects_default_options(void) {
 	options.animations[ANIM_OPEN].style = STYLE_ZOOM;
 	options.animations[ANIM_OPEN].duration_ms = 200;
 	options.animations[ANIM_CLOSE] = options.animations[ANIM_OPEN];
-	options.animations[ANIM_CLOSE].style = STYLE_FADE;
+	options.animations[ANIM_CLOSE].style = STYLE_ZOOM;
 	options.animations[ANIM_CLOSE].duration_ms = 160;
+	options.animations[ANIM_CLOSE].curve = CURVE_EASE_IN;
 	options.animations[ANIM_MOVE].duration_ms = 140;
 	options.animations[ANIM_RESIZE].duration_ms = 140;
-	options.animations[ANIM_WORKSPACE].duration_ms = 240;
-	options.animations[ANIM_WORKSPACE].style = STYLE_FADE;
+	options.animations[ANIM_WORKSPACE].duration_ms = 320;
+	options.animations[ANIM_WORKSPACE].style = STYLE_WORKSPACE_SWEEP;
+	options.animations[ANIM_WORKSPACE].initial_opacity = 0;
 	options.animations[ANIM_WORKSPACE].curve = CURVE_EASE_IN_OUT;
 	options.animations[ANIM_SCRATCHPAD].style = STYLE_ZOOM;
 	options.animations[ANIM_SCRATCHPAD].duration_ms = 230;
@@ -914,6 +917,11 @@ void effects_snapshot(struct server *server, struct wlr_output *output,
 	if (event == ANIM_WORKSPACE && scale > 1) { scale = 1; }
 	if (scale != 1) {
 		struct appearance target = appearance_scaled(from, scale);
+		if (ghost->workspace && settings->style == STYLE_WORKSPACE_FOCUS) {
+			struct wlr_box bounds;
+			wlr_output_layout_get_box(server->output_layout, output, &bounds);
+			target = appearance_workspace_scaled(from, bounds, scale);
+		}
 		ghost->dx += target.box.x - from.box.x;
 		ghost->dy += target.box.y - from.box.y;
 		ghost->target_scale = scale / from.scale;

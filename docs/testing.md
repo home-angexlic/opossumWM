@@ -117,3 +117,7 @@ xvfb-run -a -s '-screen 0 1100x740x24 -nolisten tcp' \
 ```
 
 This checks that creating an xdg-dialog object does not float a normal GTK4 main window, that a modal child floats, and that standalone authentication-agent and fixed-size Steam-updater roles float. The helpers imitate these roles; they do not perform a real drive mount or Steam update. The pointer suite also opens another window while the game-like test client has capture, verifies release, and checks that raw motion no longer reaches the old game.
+
+### Workspace transition regression check
+
+`xvfb-run -a bash tests/workspace-animation-smoke.sh build/opossumwm` renders sweep, lift, crossfade, and focus transitions through a Weston parent. It verifies intermediate pixels in both directions, distinct horizontal/vertical and crossfade/focus frames, final geometry, and config-save reload without restarting. Requires Weston, Xvfb, xdotool, Foot, Grim, and Python Pillow. `tests/config-reload-smoke.sh` additionally checks included files, atomic saves, invalid-edit recovery, and disabling/re-enabling automatic reload.

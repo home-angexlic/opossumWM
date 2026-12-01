@@ -15,6 +15,7 @@ uint64_t animation_now(void) {
 
 bool animation_parse_curve(const char *name, enum animation_curve *curve) {
 	static const char *const names[] = {"ease-out", "linear", "spring", "bounce"};
+	if (strcmp(name, "ease-in") == 0) { *curve = CURVE_EASE_IN; return true; }
 	if (strcmp(name, "ease-in-out") == 0) { *curve = CURVE_EASE_IN_OUT; return true; }
 	if (strcmp(name, "ease_out_cubic") == 0) {
 		*curve = CURVE_EASE_OUT;
@@ -41,6 +42,24 @@ bool animation_parse_style(const char *name, enum animation_style *style) {
 	return false;
 }
 
+bool animation_parse_workspace_style(const char *name, enum animation_style *style) {
+	static const char *const names[] = {"workspace-sweep", "workspace-lift", "workspace-crossfade", "workspace-focus"};
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+		if (strcmp(name, names[i]) == 0) {
+			*style = STYLE_WORKSPACE_SWEEP + (enum animation_style)i;
+			return true;
+		}
+	}
+	/* Existing configurations keep working; window-only effects are replaced
+	 * by workspace transitions rather than being applied to each tile. */
+	enum animation_style old;
+	if (!animation_parse_style(name, &old) || old == STYLE_EXPAND) return false;
+	*style = old == STYLE_FADE ? STYLE_WORKSPACE_CROSSFADE :
+		(old == STYLE_SLIDE || old == STYLE_SLIDE_FADE || old == STYLE_SLIDE_ZOOM) ?
+		STYLE_WORKSPACE_SWEEP : STYLE_WORKSPACE_FOCUS;
+	return true;
+}
+
 void animation_start(struct animation *animation, uint64_t now,
 		const struct animation_settings *settings) {
 	*animation = (struct animation){
@@ -62,9 +81,11 @@ void animation_offset(const struct animation_settings *settings, int auto_x, int
 		int *dx, int *dy) {
 	*dx = *dy = 0;
 	if (settings->style != STYLE_SLIDE && settings->style != STYLE_SLIDE_FADE &&
-			settings->style != STYLE_SLIDE_ZOOM) {
+			settings->style != STYLE_SLIDE_ZOOM && settings->style != STYLE_WORKSPACE_SWEEP &&
+			settings->style != STYLE_WORKSPACE_LIFT) {
 		return;
 	}
+	if (settings->style == STYLE_WORKSPACE_LIFT) { auto_y = auto_x; auto_x = 0; }
 	int natural_distance = abs(auto_x) + abs(auto_y);
 	int distance = settings->distance > 0 ? settings->distance : natural_distance;
 	switch (settings->direction) {
@@ -84,16 +105,17 @@ void animation_offset(const struct animation_settings *settings, int auto_x, int
 double animation_window_scale(enum animation_style style) {
 	switch (style) {
 	case STYLE_ZOOM: return 0.92;
-	case STYLE_POP: return 0.69;
-	case STYLE_SCALE: return 0.50;
+	case STYLE_POP: return 0.88;
+	case STYLE_SCALE: return 0.82;
 	case STYLE_SLIDE_ZOOM: return 0.92;
-	case STYLE_EXPAND: return 1.10;
+	case STYLE_EXPAND: return 1.06;
+	case STYLE_WORKSPACE_FOCUS: return 0.92;
 	default: return 1;
 	}
 }
 
 bool animation_fades(enum animation_style style) {
-	return style != STYLE_SLIDE && style != STYLE_SCALE;
+	return style != STYLE_SLIDE;
 }
 
 /* Invert x(t) with bounded bisection, including flat endpoint tangents. */
@@ -117,6 +139,17 @@ struct appearance appearance_scaled(struct appearance appearance, double scale) 
 	double change = appearance.scale - scale;
 	appearance.box.x += (int)lround(appearance.box.width * change / 2);
 	appearance.box.y += (int)lround(appearance.box.height * change / 2);
+	appearance.scale = scale;
+	return appearance;
+}
+
+struct appearance appearance_workspace_scaled(struct appearance appearance, struct wlr_box output, double scale) {
+	/* All tiles share the monitor center: the layout moves as one surface,
+	 * rather than every window independently opening in its own tile. */
+	double ratio = scale / appearance.scale;
+	double cx = output.x + output.width / 2.0, cy = output.y + output.height / 2.0;
+	appearance.box.x = (int)lround(cx + (appearance.box.x - cx) * ratio);
+	appearance.box.y = (int)lround(cy + (appearance.box.y - cy) * ratio);
 	appearance.scale = scale;
 	return appearance;
 }
@@ -149,6 +182,8 @@ double animation_progress(struct animation *animation, uint64_t now) {
 	}
 	double t = (double)(now - animation->started) / animation->duration;
 	switch (animation->curve) {
+	case CURVE_EASE_IN:
+		return t * t * t;
 	case CURVE_EASE_IN_OUT:
 		return t * t * t * (10 + t * (-15 + 6 * t));
 	case CURVE_LINEAR:

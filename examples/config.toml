@@ -50,7 +50,7 @@ shadow_color = "#00000080"
 
 # Window opening and closing have separate controls.
 # Styles: zoom, pop, scale, slide, fade, slide-fade, slide-zoom, expand.
-# Easing: ease-out, ease-in-out, linear, spring, bounce, or [x1, y1, x2, y2].
+# Easing: ease-in, ease-out, ease-in-out, linear, spring, bounce, or [x1, y1, x2, y2].
 [animations.window_open]
 enabled = true
 style = "zoom"
@@ -67,10 +67,10 @@ initial_opacity = 0.18
 
 [animations.window_close]
 enabled = true
-style = "fade"
+style = "zoom"
 duration_ms = 160
 speed = 1.0
-easing = "ease-out"
+easing = "ease-in"
 end_opacity = 0.0
 # zoom_ratio = 0.92            # Override the style's closing scale.
 # direction = "down"
@@ -80,17 +80,17 @@ end_opacity = 0.0
 # damping = 6
 
 # Workspace switching uses its own effect, duration, and curve.
-# Styles: slide, fade, zoom, pop, scale, slide-fade, slide-zoom.
+# Styles: workspace-sweep, workspace-lift, workspace-crossfade, workspace-focus.
 [animations.workspace]
 enabled = true
-style = "fade"
-duration_ms = 240
+style = "workspace-sweep"
+duration_ms = 320
 speed = 1.0
 easing = "ease-in-out"
 direction = "auto"
-distance = 112
+distance = 160
 # zoom_ratio = 0.9             # Scaling styles only; workspaces cap this at 1.
-# initial_opacity = 0.18       # Fading styles only.
+initial_opacity = 0.0          # Begin fully hidden; outgoing workspace fades away.
 # end_opacity = 0.0
 # opacity_easing = "linear"
 # stiffness = 100

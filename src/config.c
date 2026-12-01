@@ -375,7 +375,7 @@ static bool read_curve(toml_datum_t easing, struct animation_settings *settings)
 		return true;
 	}
 	return (is_string(easing) && animation_parse_curve(easing.u.s, &settings->curve)) ||
-		invalid(easing, "easing", "expected ease-out, ease-in-out, linear, spring, bounce, or [x1, y1, x2, y2]");
+		invalid(easing, "easing", "expected ease-in, ease-out, ease-in-out, linear, spring, bounce, or [x1, y1, x2, y2]");
 }
 
 static bool read_animation_options(toml_datum_t table, struct animation_settings *settings,
@@ -434,9 +434,11 @@ static bool read_animation_event(toml_datum_t value, const char *name,
 		return invalid(value, name, "expected an animation settings table");
 	}
 	if (style.type != TOML_UNKNOWN) {
-		if (!is_string(style) || !animation_parse_style(style.u.s, &settings->style) ||
+		if (!is_string(style) || !(strcmp(name, "workspace") == 0 ? animation_parse_workspace_style(style.u.s, &settings->style) :
+				animation_parse_style(style.u.s, &settings->style)) ||
 				(!can_scale && animation_window_scale(settings->style) != 1)) {
-			return invalid(style, name, can_scale ?
+			return invalid(style, name, strcmp(name, "workspace") == 0 ?
+				"expected workspace-sweep, workspace-lift, workspace-crossfade, or workspace-focus" : can_scale ?
 				"expected slide, fade, zoom, pop, scale, slide-fade, slide-zoom, or expand" : "expected slide or fade");
 		}
 	}
@@ -462,25 +464,27 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 	bool easing_set = toml_get(table, "easing").type != TOML_UNKNOWN;
 	for (size_t i = 0; i < ANIM_LAUNCHER_OPEN; ++i) {
 		struct animation_settings *event = &effects->animations[i];
-		if (duration_set) {
-			event->duration_ms = i == ANIM_FOCUS ? base.duration_ms / 2 : base.duration_ms;
-		}
-		if (easing_set) {
-			event->curve = base.curve;
-			memcpy(event->bezier, base.bezier, sizeof(event->bezier));
-		}
-		if (toml_get(table, "stiffness").type != TOML_UNKNOWN) { event->stiffness = base.stiffness; }
-		if (toml_get(table, "damping").type != TOML_UNKNOWN) { event->damping = base.damping; }
-		if (toml_get(table, "zoom_ratio").type != TOML_UNKNOWN) { event->zoom_ratio = base.zoom_ratio; }
-		if (toml_get(table, "initial_opacity").type != TOML_UNKNOWN) { event->initial_opacity = base.initial_opacity; }
-		if (toml_get(table, "end_opacity").type != TOML_UNKNOWN) { event->end_opacity = base.end_opacity; }
-		if (toml_get(table, "opacity_easing").type != TOML_UNKNOWN) {
-			event->opacity_custom = base.opacity_custom; event->opacity_curve = base.opacity_curve;
-			memcpy(event->opacity_bezier, base.opacity_bezier, sizeof(event->opacity_bezier));
+		if (i != ANIM_WORKSPACE) {
+			if (duration_set) {
+				event->duration_ms = i == ANIM_FOCUS ? base.duration_ms / 2 : base.duration_ms;
+			}
+			if (easing_set) {
+				event->curve = base.curve;
+				memcpy(event->bezier, base.bezier, sizeof(event->bezier));
+			}
+			if (toml_get(table, "stiffness").type != TOML_UNKNOWN) { event->stiffness = base.stiffness; }
+			if (toml_get(table, "damping").type != TOML_UNKNOWN) { event->damping = base.damping; }
+			if (toml_get(table, "zoom_ratio").type != TOML_UNKNOWN) { event->zoom_ratio = base.zoom_ratio; }
+			if (toml_get(table, "initial_opacity").type != TOML_UNKNOWN) { event->initial_opacity = base.initial_opacity; }
+			if (toml_get(table, "end_opacity").type != TOML_UNKNOWN) { event->end_opacity = base.end_opacity; }
+			if (toml_get(table, "opacity_easing").type != TOML_UNKNOWN) {
+				event->opacity_custom = base.opacity_custom; event->opacity_curve = base.opacity_curve;
+				memcpy(event->opacity_bezier, base.opacity_bezier, sizeof(event->opacity_bezier));
+			}
 		}
 		bool can_slide = i == ANIM_OPEN || i == ANIM_CLOSE || i == ANIM_WORKSPACE || i == ANIM_SCRATCHPAD;
 		bool event_enabled = true;
-		double event_speed = speed;
+		double event_speed = i == ANIM_WORKSPACE ? 1 : speed;
 		if ((i == ANIM_OPEN || i == ANIM_CLOSE) &&
 				!read_animation_event(toml_get(table, "window"), "window", event, true, true,
 					&event_enabled, &event_speed)) {
@@ -489,9 +493,6 @@ static bool read_animations(toml_datum_t table, struct effect_options *effects) 
 		toml_datum_t value = toml_get(table, names[i]);
 		if (!read_animation_event(value, names[i], event, can_slide, can_slide, &event_enabled, &event_speed)) {
 			return false;
-		}
-		if (i == ANIM_WORKSPACE && event->style == STYLE_EXPAND) {
-			return invalid(value, names[i], "expand is a window effect; use zoom for workspaces");
 		}
 		event->duration_ms = enabled && event_enabled ? (unsigned int)lround(event->duration_ms / event_speed) : 0;
 	}
