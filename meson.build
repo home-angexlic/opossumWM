@@ -50,6 +50,7 @@ sources = [
   'src/capture.c',
   'src/animation.c',
   'src/config.c',
+  'src/config-watch.c',
   'src/effects.c',
   'src/layer.c',
   'src/layout.c',

@@ -1,4 +1,5 @@
-# opossumWM — edit this file and press Super+Shift+R.
+# opossumWM — save this file to apply changes automatically.
+# Super+Shift+R also reloads manually.
 # Full reference: docs/configuration.md
 # Optional extra files, loaded before this file:
 # include = ["keys.toml", "rules.toml", "monitors.toml"]
@@ -12,6 +13,7 @@ notifications = "mako"
 startup = ""
 
 [general]
+reload_on_save = true
 layout = "dwindle"
 gaps_inner = 8
 gaps_outer = 8

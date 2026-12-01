@@ -9,7 +9,7 @@ opossumwm --check-config --config /path/to/config.toml
 
 Validation exits without opening a display or running commands. It reports the file, line, and setting when possible. An absent default file uses the built-in defaults. An explicitly selected file must exist.
 
-Save your edits and press **Super+Shift+R** in opossumWM to reload. You can also send `kill -HUP PID` to the opossumWM process from the host. If validation fails, the session keeps its previous settings and reports the error in the terminal that started it. A successful reload settles in-flight animations, then applies the new settings. Effect options supplied on the command line take precedence on startup and reload.
+Save your edits to reload automatically (enabled by default). **Super+Shift+R** also reloads manually. You can also send `kill -HUP PID` to the opossumWM process from the host. If validation fails, the session keeps its previous settings and reports the error in the terminal that started it. A successful reload settles in-flight animations, then applies the new settings. Effect options supplied on the command line take precedence on startup and reload.
 
 ## Splitting files
 
@@ -350,3 +350,9 @@ A wheel exposing a vendor-specific USB event instead of standard volume keys nee
 Normal GTK windows remain tiled even if the toolkit creates an xdg-dialog object. Only modal state, a transient parent, an explicit rule, or a recognized authentication-agent role makes them dialogs. Steam fixed-size updater windows and known update titles float. Authentication prompts remain visible above fullscreen clients. File managers are not floated by app name.
 
 Pointer constraints require keyboard focus on the same root surface, and relative motion stops reaching a game when keyboard focus leaves it. Holding Super releases capture before processing further relative motion.
+
+### Automatic reload on save
+
+`[general] reload_on_save = true` (the default) applies saved configuration changes without logging out or rebooting. This includes workspace and window animation styles, durations, curves, colors, gaps, and input settings. Files listed in `include` are watched too, including editor saves that replace a file by renaming it. Changes are combined over a short 150 ms delay. Invalid configurations keep the previous working settings and report an error in the compositor log. There is no polling or periodic reload timer while idle.
+
+Set `reload_on_save = false` to reload only with **Super+Shift+R** or SIGHUP. Saving `true` while automatic reload is disabled requires one manual reload to enable it. Desktop startup programs still require restarting the corresponding program or session; changing an animation does not. Command-line animation overrides continue to take precedence over the file.
