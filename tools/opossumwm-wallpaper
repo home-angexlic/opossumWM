@@ -27,6 +27,8 @@ def main():
                 subprocess.run(['opossumwm-pywal'], check=True)
             except subprocess.CalledProcessError:
                 print('opossumwm-wallpaper: Pywal colors failed; applying wallpaper anyway', file=sys.stderr)
+        else:
+            print('opossumwm-wallpaper: Pywal is not installed; wallpaper changed without updating colors. Install python-pywal from the AUR for automatic colors.', file=sys.stderr)
         runtime = Path(os.environ.get('XDG_RUNTIME_DIR', f'/tmp/opossumwm-{os.getuid()}'))
         pidfile = runtime / f'opossumwm-swaybg-{os.environ["WAYLAND_DISPLAY"].replace("/", "_")}.pid'
         old = int(pidfile.read_text()) if pidfile.exists() else None
