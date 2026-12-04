@@ -150,3 +150,19 @@ If old unowned opossumWM files conflict, it backs them up under `/var/backups/op
 `makepkg -si` can reuse an existing archive, even when it is damaged. For manual builds, `makepkg -Cfsi` forces rebuilding, but does not repair unowned filesystem conflicts. Use the optional helper for that one-time recovery, then return to `makepkg -si`. Standard pacman checks file conflicts before running package install hooks, so a package hook cannot repair these pre-existing unowned files. Missing metadata, zero-length binaries, and unowned package files can follow an interrupted write, a filesystem/storage problem, or an earlier manual installation; the error alone does not establish which occurred.
 
 The session launcher now reports empty, missing, or invalid compositor executables instead of silently returning to the TTY. If corruption returns after a verified install, check free disk space and filesystem/storage errors rather than repeatedly reinstalling.
+
+## Wallpaper colors
+
+Install the optional tools with `sudo pacman -S --needed swaybg python-pywal`. To change a wallpaper and opossumWM colors together, run this inside opossumWM:
+
+```sh
+opossumwm-wallpaper ~/Pictures/wallpaper.jpg
+```
+
+This runs Pywal without letting it start a second wallpaper program, applies the palette to opossumWM, and starts `swaybg` on the current Wayland display. Subsequent runs replace the `swaybg` process started by this command. If you already start `swaybg` in your session config, remove that startup command when you switch to this workflow. You can put `opossumwm-wallpaper ~/Pictures/wallpaper.jpg` in `[desktop] startup` to restore the image at login. To apply Pywal colors after changing an image with another tool, run `wal -i /path/to/image -n -q && opossumwm-pywal` as that tool's after-change command.
+
+The palette helper also generates optional app color files at `~/.cache/opossumwm/colors-waybar.css`, `colors-rofi.rasi`, and `colors-kitty.conf`. These do not replace the apps' default appearance. To opt in, import the relevant file in your existing app config: `@import url("/home/YOU/.cache/opossumwm/colors-waybar.css");` in Waybar CSS, `@import "/home/YOU/.cache/opossumwm/colors-rofi.rasi"` in Rofi Rasi, or `include ~/.cache/opossumwm/colors-kitty.conf` in Kitty's config. Adjust the Waybar path to your actual home directory. Rofi uses new colors when opened again; restart Waybar after applying a new palette; Kitty uses them for new windows. These files supply colors, but existing app rules must reference them to change visible widgets.
+
+Firefox has no standard Pywal color import. A Firefox theme extension or custom `userChrome.css` is required and may need a Firefox restart. No Firefox settings are modified by this command.
+
+Walt currently requires Hyprland's `hyprctl` and `hyprpaper`, so its normal wallpaper switching and rotation do not work in an opossumWM session. Hyprpaper configurations that rely on `hyprctl hyprpaper` have the same limitation. Use the command above for opossumWM until those tools add a compositor-independent control path.
