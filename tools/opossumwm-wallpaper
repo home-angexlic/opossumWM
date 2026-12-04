@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Set a swaybg wallpaper and synchronize Pywal/opossumWM colors."""
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] in ('-h', '--help'):
+        print('Usage: opossumwm-wallpaper /path/to/image')
+        return 0 if len(sys.argv) == 2 else 2
+    image = Path(sys.argv[1]).expanduser().resolve()
+    if not image.is_file():
+        print(f'opossumwm-wallpaper: image not found: {image}', file=sys.stderr)
+        return 2
+    if not os.environ.get('WAYLAND_DISPLAY'):
+        print('opossumwm-wallpaper: run inside your Wayland session', file=sys.stderr)
+        return 2
+    try:
+        subprocess.run(['wal', '-i', str(image), '-n', '-q'], check=True)
+        subprocess.run(['opossumwm-pywal'], check=True)
+        runtime = Path(os.environ.get('XDG_RUNTIME_DIR', f'/tmp/opossumwm-{os.getuid()}'))
+        pidfile = runtime / f'opossumwm-swaybg-{os.environ["WAYLAND_DISPLAY"].replace("/", "_")}.pid'
+        old = int(pidfile.read_text()) if pidfile.exists() else None
+        process = subprocess.Popen(['swaybg', '-i', str(image), '-m', 'fill'],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   start_new_session=True)
+        time.sleep(0.15)
+        if process.poll() is not None:
+            raise RuntimeError('swaybg exited immediately; check that it is installed')
+        pidfile.write_text(str(process.pid))
+        if old and old != process.pid:
+            try:
+                command = Path(f'/proc/{old}/comm').read_text().strip()
+                if command == 'swaybg':
+                    os.kill(old, signal.SIGTERM)
+            except (FileNotFoundError, ProcessLookupError, PermissionError):
+                pass
+    except (OSError, ValueError, subprocess.CalledProcessError, RuntimeError) as error:
+        print(f'opossumwm-wallpaper: {error}', file=sys.stderr)
+        return 1
+    print(f'Wallpaper and colors updated: {image}')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -16,7 +16,8 @@ def main():
         colors = palette['colors']
         background = palette['special']['background']
         chosen = [colors[f'color{i}'] for i in (1, 4, 5, 6)]
-        for color in [background, *chosen]:
+        foreground = palette['special']['foreground']
+        for color in [background, foreground, *(colors[f'color{i}'] for i in range(16))]:
             if not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color):
                 raise ValueError('invalid hex color in Pywal palette')
         if not config_path.is_file():
@@ -54,6 +55,18 @@ def main():
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
+        # Optional app imports are generated without changing app configuration.
+        cache = Path.home() / '.cache/opossumwm'
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / 'colors-waybar.css').write_text(
+            f'@define-color background {background};\n@define-color foreground {foreground};\n'
+            + ''.join(f'@define-color color{i} {colors[f"color{i}"]};\n' for i in range(16)))
+        (cache / 'colors-rofi.rasi').write_text(
+            '* { background: ' + background + '; foreground: ' + foreground + '; '
+            + ' '.join(f'color{i}: {colors[f"color{i}"]};' for i in range(16)) + ' }\n')
+        (cache / 'colors-kitty.conf').write_text(
+            f'background {background}\nforeground {foreground}\n'
+            + ''.join(f'color{i} {colors[f"color{i}"]}\n' for i in range(16)))
     except (OSError, KeyError, ValueError, TypeError) as error:
         print(f'opossumwm-pywal: {error}', file=sys.stderr)
         return 1
