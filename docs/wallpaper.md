@@ -51,7 +51,7 @@ makepkg -si
 command -v wal
 ```
 
-`command -v wal` should print a path. Now apply another image in possumwall. It runs Pywal, then writes Pywal's background and active-border colors to `~/.config/opossumwm/config.toml`. opossumWM reloads saved changes when `[general] reload_on_save = true`; otherwise press **Super+Shift+R**. The generated gradient uses three Pywal colors at different brightness levels. An existing nonzero border width is preserved. To choose exact palette positions yourself, start possumwall with, for example, `OPOSSUMWM_PYWAL_BORDER_COLORS=1,3,5,7 possumwall ~/Pictures/Wallpapers`.
+`command -v wal` should print a path. Now apply another image in possumwall. It runs Pywal without sending temporary terminal color sequences, then writes Pywal's background and active-border colors to `~/.config/opossumwm/config.toml`. opossumWM reloads saved changes when `[general] reload_on_save = true`; otherwise press **Super+Shift+R**. The generated gradient uses three Pywal colors at different brightness levels. An existing nonzero border width is preserved. To choose exact palette positions yourself, start possumwall with, for example, `OPOSSUMWM_PYWAL_BORDER_COLORS=1,3,5,7 possumwall ~/Pictures/Wallpapers`.
 
 To keep Pywal installed but **disable automatic color changes** for a run:
 
@@ -63,7 +63,7 @@ To stop using Pywal permanently, remove it or set that environment variable in y
 
 ## 4. Optional: app colors
 
-The opossumWM Pywal helper generates `~/.cache/opossumwm/colors-kitty.conf`, `colors-rofi.rasi`, and `colors-waybar.css`. When you apply a wallpaper in possumwall with Pywal installed, it connects Kitty, Waybar, and Rofi colors automatically. No separate setup command is needed. It adds only color imports and color rules; fonts, layout, spacing, and shortcuts stay as they were. Later wallpaper changes update the colors and reload Waybar. Use `possumwall setup remove` to undo the imports. To keep Pywal installed without changing app or compositor colors, start the picker with `OPOSSUMWM_PYWAL=0 possumwall ~/Pictures/Wallpapers`. Removing the Arch possumwall package also runs this cleanup for standard `~/.config` accounts; if you use a custom `XDG_CONFIG_HOME`, run the remove command before uninstalling. Firefox needs a separate theme extension or custom CSS; no Firefox settings are changed here.
+The opossumWM Pywal helper generates `~/.cache/opossumwm/colors-kitty.conf`, `colors-rofi.rasi`, and `colors-waybar.css`. When you apply a wallpaper in possumwall with Pywal installed, it connects Kitty, Waybar, and Rofi colors automatically. No separate setup command is needed. It adds only color imports and color rules; fonts, layout, spacing, and shortcuts stay as they were. Later wallpaper changes update the colors and reload Waybar. New Kitty windows read the updated colors; already open Kitty windows keep their current colors until reopened. Use `possumwall setup remove` to undo the imports. To keep Pywal installed without changing app or compositor colors, start the picker with `OPOSSUMWM_PYWAL=0 possumwall ~/Pictures/Wallpapers`. Removing the Arch possumwall package also runs this cleanup for standard `~/.config` accounts; if you use a custom `XDG_CONFIG_HOME`, run the remove command before uninstalling. Firefox needs a separate theme extension or custom CSS; no Firefox settings are changed here.
 
 ## Troubleshooting
 
