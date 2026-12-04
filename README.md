@@ -122,7 +122,7 @@ active_border_end = "#E38BFF"
 <details>
 <summary>Build local changes with Meson</summary>
 
-The package recipe builds the bundled source archive. To work on the editable sources, run these commands from the repository root.
+The Arch package recipe builds the current Git branch instead of a bundled source archive. To work on the editable sources, run these commands from the repository root.
 
 ```sh
 sudo pacman -Syu --needed base-devel meson ninja wlroots0.20 wayland wayland-protocols libxkbcommon libinput libdrm pixman foot ttf-dejavu
@@ -139,7 +139,7 @@ Use `WLR_RENDERER=pixman` if renderer initialization fails. To build `opossumwm-
 
 - [Configuration reference](docs/configuration.md)
 - [Desktop setup, portals, and screen sharing](docs/desktop.md)
-- [Wallpapers, possumwall, and optional Pywal colors](docs/wallpaper.md)
+- [Wallpaper switching with possumwall](docs/wallpaper.md)
 - [Build and test guide](docs/testing.md)
 - [Architecture](docs/architecture.md)
 - [Performance notes](docs/performance.md)

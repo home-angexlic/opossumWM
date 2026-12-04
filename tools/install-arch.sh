@@ -20,7 +20,6 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/opossumwm-install.XXXXXXXX")
 trap 'status=$?; if ((status)); then printf "Build and diagnostic files retained at %s\n" "$work" >&2; else rm -rf -- "$work"; fi' EXIT
 printf 'Building a fresh package in %s\n' "$work"
 cp -- "$root/packaging/arch/PKGBUILD" "$work/"
-cp -- "$root/packaging/arch/opossumwm-"*.tar.gz "$work/"
 cd -- "$work"
 # Space is required for compilation, staging and the replacement package.
 available=$(df -Pk . | awk 'END {print $4}')
@@ -53,7 +52,7 @@ while IFS= read -r -d '' staged; do
  relative=${staged#verify/}
  case "$relative" in
   .PKGINFO|.BUILDINFO|.MTREE) continue ;;
-  usr/bin/opossumwm|usr/bin/opossumwm-fx|usr/bin/opossumwm-session|usr/lib/opossumwm-outputs|usr/share/opossumwm/*|usr/share/licenses/opossumwm/*|usr/share/wayland-sessions/opossumwm.desktop|usr/share/xdg-desktop-portal/opossumwm-portals.conf|etc/xdg/xdg-desktop-portal-wlr/opossumwm) ;;
+  usr/bin/opossumwm|usr/bin/opossumwm-fx|usr/bin/opossumwm-session|usr/bin/opossumwm-wallpaper|usr/lib/opossumwm-outputs|usr/share/opossumwm/*|usr/share/licenses/opossumwm/*|usr/share/wayland-sessions/opossumwm.desktop|usr/share/xdg-desktop-portal/opossumwm-portals.conf|etc/xdg/xdg-desktop-portal-wlr/opossumwm) ;;
   *) fail "File is outside the expected opossumWM installation: $relative" ;;
  esac
  target=/$relative

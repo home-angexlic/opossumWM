@@ -415,7 +415,7 @@ Only advertised hardware modes are selected. Mode, scale, and rotation reloads n
 
 Mode parsing and selection tests cover exact 165.003 Hz, rounded 165 Hz, preserving an active high-refresh mode when `mode` is absent, explicit preferred-mode selection, and rejected render/test/commit paths. Mock transaction checks cannot substitute for physical DRM testing.
 
-### Pywal colors and multi-color borders
+### Multi-color borders
 
 `[decoration] active_border_colors` accepts **2 to 8** hex colors, for example:
 
@@ -427,4 +427,4 @@ active_border_colors = ["#80ADF7", "#77D4C1", "#C88FFF", "#F3A6B4"]
 
 The colors are evenly spaced across the focused border. Without this setting, the existing `active_border` to `active_border_end` gradient works as before. Unfocused borders still use `inactive_border` and `inactive_border_end`. `gradient = "none"` draws a solid border and does not use color stops. Hex strings accept `#RRGGBB` or `#RRGGBBAA`. Changing the list reloads live when `general.reload_on_save` is enabled.
 
-For step-by-step installation of the optional possumwall picker and Pywal colors, see the [wallpaper guide](wallpaper.md). The `opossumwm-pywal` helper reads Pywal's `~/.cache/wal/colors.json` and updates the background, gradient stops, active solid-border fallback, and decoration enablement in your config. Existing nonzero border sizes remain yours. Save/reload applies colors to the running compositor.
+For wallpaper selection without changing configured colors, see the [wallpaper guide](wallpaper.md).
