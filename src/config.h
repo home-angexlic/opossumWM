@@ -60,7 +60,7 @@ struct output_rule {
 	char *name;
 	int width, height, refresh_mhz;
 	int x, y;
-	bool positioned, refresh_rounded;
+	bool positioned, refresh_rounded, mode_set;
 	enum wl_output_transform transform;
 	float scale;
 };

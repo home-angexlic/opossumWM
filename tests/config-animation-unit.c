@@ -72,5 +72,11 @@ int main(void) {
 	assert(config.effects.animations[ANIM_WORKSPACE].style == STYLE_WORKSPACE_LIFT);
 	assert(config.effects.animations[ANIM_WORKSPACE].duration_ms == 420);
 	config_finish(&config);
+	load(&config, "[outputs.'DP-2']\nscale=1.0\nx=0\ny=0\n[outputs.'HDMI-A-1']\nmode='preferred'\n");
+	assert(!config.outputs[0].mode_set && config.outputs[1].mode_set);
+	config_finish(&config);
+	load(&config, "[outputs.'DP-2']\nmode='1920x1080@165.003'\n");
+	assert(config.outputs[0].mode_set && config.outputs[0].refresh_mhz == 165003);
+	config_finish(&config);
 	return 0;
 }

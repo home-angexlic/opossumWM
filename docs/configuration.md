@@ -396,3 +396,21 @@ Workspace transitions now use one shared clock, settled layout geometry, and mon
 Snapshots are temporary and bounded by the existing resource limits. If a buffer is not ready or a snapshot cannot fit the budget, the switch falls back to the settled workspace rather than leaving a blank or partial animation. Dragging a window between workspaces switches directly so the dragged window continues to follow the pointer. Rapid workspace changes and config reloads release the old transition and restore live windows. No animation frames are scheduled once the transition ends.
 
 Your existing config is preserved. To try the new default, edit the existing workspace section instead of adding a duplicate. Save to reload on versions supporting `general.reload_on_save`, or press Super+Shift+R. After updating the executable, restart the session once.
+
+## Monitor reload fixes in 0.7.0-34
+
+Omitting `mode` now preserves the current resolution and refresh rate during reload. This differs from `mode = "preferred"`, which explicitly selects the monitor's preferred mode (often 60 Hz even on a high-refresh display). A bare `mode =` line is invalid TOML and rejects the whole reload.
+
+For an explicit high-refresh request, use the actual connector name:
+
+```toml
+[outputs."DP-2"]
+mode = "1920x1080@165.003"
+scale = 1.0
+x = 0
+y = 0
+```
+
+Only advertised hardware modes are selected. Mode, scale, and rotation reloads now render a buffer for the requested state, test it with the backend, then commit the state and buffer together. Rendering, test, or commit rejection keeps the existing output state and logs the failure stage and requested/current rates. Repaint is scheduled afterward, including after rejected changes and backend resize requests. A successful backend commit does not guarantee that a physical display accepts a signal; physical NVIDIA/multi-monitor verification is still required.
+
+Mode parsing and selection tests cover exact 165.003 Hz, rounded 165 Hz, preserving an active high-refresh mode when `mode` is absent, explicit preferred-mode selection, and rejected render/test/commit paths. Mock transaction checks cannot substitute for physical DRM testing.
