@@ -63,7 +63,7 @@ To stop using Pywal permanently, remove it or set that environment variable in y
 
 ## 4. Optional: app colors
 
-The opossumWM Pywal helper generates `~/.cache/opossumwm/colors-kitty.conf`, `colors-rofi.rasi`, and `colors-waybar.css`. possumwall adds the Kitty include to your user `kitty.conf` after a successful color-generating apply; new Kitty windows then read those colors. Remove the `# possumwall Pywal colors` block in `~/.config/kitty/kitty.conf` to opt out. Rofi and Waybar retain their default appearance until you import their generated files in your own configs. Firefox needs a separate theme extension or custom CSS; no Firefox settings are changed here.
+The opossumWM Pywal helper generates `~/.cache/opossumwm/colors-kitty.conf`, `colors-rofi.rasi`, and `colors-waybar.css`. After applying one wallpaper with Pywal installed, run `possumwall setup colors` once to opt Kitty, Waybar, and Rofi into color changes. Setup adds only color imports and color rules; it preserves fonts, layout, spacing, and shortcuts. possumwall reloads Waybar after later wallpaper changes. Use `possumwall setup remove` to undo the imports. Removing the Arch possumwall package also runs this cleanup for standard `~/.config` accounts; if you use a custom `XDG_CONFIG_HOME`, run the remove command before uninstalling. Firefox needs a separate theme extension or custom CSS; no Firefox settings are changed here.
 
 ## Troubleshooting
 
