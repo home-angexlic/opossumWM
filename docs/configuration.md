@@ -414,3 +414,17 @@ y = 0
 Only advertised hardware modes are selected. Mode, scale, and rotation reloads now render a buffer for the requested state, test it with the backend, then commit the state and buffer together. Rendering, test, or commit rejection keeps the existing output state and logs the failure stage and requested/current rates. Repaint is scheduled afterward, including after rejected changes and backend resize requests. A successful backend commit does not guarantee that a physical display accepts a signal; physical NVIDIA/multi-monitor verification is still required.
 
 Mode parsing and selection tests cover exact 165.003 Hz, rounded 165 Hz, preserving an active high-refresh mode when `mode` is absent, explicit preferred-mode selection, and rejected render/test/commit paths. Mock transaction checks cannot substitute for physical DRM testing.
+
+### Pywal colors and multi-color borders
+
+`[decoration] active_border_colors` accepts **2 to 8** hex colors, for example:
+
+```toml
+[decoration]
+gradient = "horizontal" # or "vertical"
+active_border_colors = ["#80ADF7", "#77D4C1", "#C88FFF", "#F3A6B4"]
+```
+
+The colors are evenly spaced across the focused border. Without this setting, the existing `active_border` to `active_border_end` gradient works as before. Unfocused borders still use `inactive_border` and `inactive_border_end`. `gradient = "none"` draws a solid border and does not use color stops. Hex strings accept `#RRGGBB` or `#RRGGBBAA`. Changing the list reloads live when `general.reload_on_save` is enabled.
+
+To use a wallpaper palette, install `python-pywal` and run `wal -i /path/to/wallpaper -o opossumwm-pywal` inside your session. The installed `opossumwm-pywal` helper reads Pywal's `~/.cache/wal/colors.json` and updates only the `[theme] background`, `[decoration] gradient`, and `[decoration] active_border_colors` settings in `~/.config/opossumwm/config.toml`. It keeps all other settings. The compositor applies the saved file automatically, or you can press Super+Shift+R if live reload is disabled. `opossumwm-pywal` also works alone after a prior `wal` command. The hook changes compositor colors only; Pywal manages app colors separately.

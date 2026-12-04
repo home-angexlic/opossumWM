@@ -216,13 +216,22 @@ static struct wlr_buffer *gradient_create(const struct effect_options *options, 
 	}
 	for (int i = 0; i < BORDER_RAMP_SIZE; ++i) {
 		double along = (double)i / (BORDER_RAMP_SIZE - 1);
-		float alpha = opacity_mix(opacity_mix(options->inactive_border[3], options->inactive_border_end[3], along),
-			opacity_mix(options->active_border[3], options->active_border_end[3], along), focus);
+		float active[4];
+		if (options->active_border_colors_count >= 2) {
+			double position = along * (options->active_border_colors_count - 1);
+			int segment = fmin((int)position, options->active_border_colors_count - 2);
+			for (int channel = 0; channel < 4; ++channel)
+				active[channel] = opacity_mix(options->active_border_colors[segment][channel],
+					options->active_border_colors[segment + 1][channel], position - segment);
+		} else {
+			for (int channel = 0; channel < 4; ++channel)
+				active[channel] = opacity_mix(options->active_border[channel], options->active_border_end[channel], along);
+		}
+		float alpha = opacity_mix(opacity_mix(options->inactive_border[3], options->inactive_border_end[3], along), active[3], focus);
 		uint32_t pixel = (uint32_t)lround(alpha * 255) << 24;
 		for (size_t channel = 0; channel < 3; ++channel) {
-			float start = opacity_mix(options->inactive_border[channel], options->active_border[channel], focus);
-			float end = opacity_mix(options->inactive_border_end[channel], options->active_border_end[channel], focus);
-			pixel |= (uint32_t)lround(opacity_mix(start, end, along) * alpha * 255) << (16 - 8 * channel);
+			float inactive = opacity_mix(options->inactive_border[channel], options->inactive_border_end[channel], along);
+			pixel |= (uint32_t)lround(opacity_mix(inactive, active[channel], focus) * alpha * 255) << (16 - 8 * channel);
 		}
 		texture->pixels[i] = pixel;
 	}
@@ -302,6 +311,9 @@ bool effects_configure(struct server *server, const struct effect_options *optio
 		memcmp(old->inactive_border, options->inactive_border, sizeof(old->inactive_border)) != 0 ||
 		memcmp(old->active_border_end, options->active_border_end, sizeof(old->active_border_end)) != 0 ||
 		memcmp(old->inactive_border_end, options->inactive_border_end, sizeof(old->inactive_border_end)) != 0));
+	if (gradient && (old->active_border_colors_count != options->active_border_colors_count ||
+			memcmp(old->active_border_colors, options->active_border_colors, sizeof(old->active_border_colors)) != 0))
+		update = true;
 	struct wlr_buffer *ramps[BORDER_GRADIENT_STEPS] = {0};
 	if (update && gradient) {
 		for (size_t i = 0; i < BORDER_GRADIENT_STEPS; ++i) {

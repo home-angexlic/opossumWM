@@ -51,6 +51,10 @@ int main(void) {
 	value = config_animation(&config, "game", "launcher", false, ANIM_OPEN);
 	assert(value.duration_ms == 0);
 	config_finish(&config);
+	load(&config, "[decoration]\ngradient='horizontal'\nactive_border_colors=['#ff0000','#00ff00','#0000ff']\n");
+	assert(config.effects.active_border_colors_count == 3);
+	assert(config.effects.active_border_colors[1][1] == 1.0f);
+	config_finish(&config);
 	load(&config,
 		"[general]\ngaps_inner_x=5\ngaps_inner_y=12\ngaps_outer_x=15\ngaps_outer_y=20\ncursor_size=32\ncursor_theme='Adwaita'\nnew_is_master=true\n"
 		"[keyboard]\nnumlock=true\n"

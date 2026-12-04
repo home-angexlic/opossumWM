@@ -13,6 +13,7 @@ struct wlr_surface;
 
 enum border_gradient { GRADIENT_NONE, GRADIENT_HORIZONTAL, GRADIENT_VERTICAL };
 enum { BORDER_GRADIENT_STEPS = 17 };
+enum { BORDER_GRADIENT_COLORS_MAX = 8 };
 
 struct effect_options {
 	struct animation_settings animations[ANIM_EVENT_COUNT];
@@ -26,6 +27,8 @@ struct effect_options {
 	float blur_strength, blur_noise, blur_brightness, blur_saturation;
 	float active_border[4], inactive_border[4], background[4], shadow_color[4];
 	float active_border_end[4], inactive_border_end[4];
+	float active_border_colors[BORDER_GRADIENT_COLORS_MAX][4];
+	int active_border_colors_count;
 	int blur_radius, blur_passes;
 };
 
