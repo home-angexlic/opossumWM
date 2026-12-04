@@ -15,7 +15,10 @@ def main():
         palette = json.loads(palette_path.read_text())
         colors = palette['colors']
         background = palette['special']['background']
-        chosen = [colors[f'color{i}'] for i in (1, 4, 5, 6)]
+        indices = [int(value) for value in os.environ.get('OPOSSUMWM_PYWAL_BORDER_COLORS', '4,5,6').split(',')]
+        if not 2 <= len(indices) <= 8 or any(index < 0 or index > 15 for index in indices):
+            raise ValueError('OPOSSUMWM_PYWAL_BORDER_COLORS needs 2 to 8 indices from 0 to 15')
+        chosen = [colors[f'color{i}'] for i in indices]
         foreground = palette['special']['foreground']
         for color in [background, foreground, *(colors[f'color{i}'] for i in range(16))]:
             if not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color):

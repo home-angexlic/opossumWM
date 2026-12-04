@@ -166,3 +166,5 @@ The palette helper also generates optional app color files at `~/.cache/opossumw
 Firefox has no standard Pywal color import. A Firefox theme extension or custom `userChrome.css` is required and may need a Firefox restart. No Firefox settings are modified by this command.
 
 Walt currently requires Hyprland's `hyprctl` and `hyprpaper`, so its normal wallpaper switching and rotation do not work in an opossumWM session. Hyprpaper configurations that rely on `hyprctl hyprpaper` have the same limitation. Use the command above for opossumWM until those tools add a compositor-independent control path.
+
+For automatic Pywal colors on Arch, install the AUR package with your AUR helper (`yay -S python-pywal`) or clone `https://aur.archlinux.org/python-pywal.git` and run `makepkg -si` in that directory. Confirm `command -v wal` prints a path. possumwall then runs Pywal when applying a wallpaper. The default border gradient uses Pywal colors 4, 5, and 6. To choose another set, export `OPOSSUMWM_PYWAL_BORDER_COLORS=1,3,5,7` before starting possumwall; use 2 to 8 indices from 0 to 15. Without Pywal, wallpaper changes continue but colors do not; the command prints a notice.
