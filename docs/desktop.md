@@ -153,7 +153,7 @@ The session launcher now reports empty, missing, or invalid compositor executabl
 
 ## Wallpaper colors
 
-Install the optional tools with `sudo pacman -S --needed swaybg python-pywal`. To change a wallpaper and opossumWM colors together, run this inside opossumWM:
+Install the wallpaper tool with `sudo pacman -S --needed swaybg`. Pywal is an optional AUR package (`python-pywal`); without it, the wallpaper still changes and colors stay as they are. To change a wallpaper and, when Pywal is installed, opossumWM colors together, run this inside opossumWM:
 
 ```sh
 opossumwm-wallpaper ~/Pictures/wallpaper.jpg

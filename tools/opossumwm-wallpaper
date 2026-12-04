@@ -2,6 +2,7 @@
 """Set a swaybg wallpaper and synchronize Pywal/opossumWM colors."""
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import sys
@@ -20,8 +21,12 @@ def main():
         print('opossumwm-wallpaper: run inside your Wayland session', file=sys.stderr)
         return 2
     try:
-        subprocess.run(['wal', '-i', str(image), '-n', '-q'], check=True)
-        subprocess.run(['opossumwm-pywal'], check=True)
+        if shutil.which('wal'):
+            try:
+                subprocess.run(['wal', '-i', str(image), '-n', '-q'], check=True)
+                subprocess.run(['opossumwm-pywal'], check=True)
+            except subprocess.CalledProcessError:
+                print('opossumwm-wallpaper: Pywal colors failed; applying wallpaper anyway', file=sys.stderr)
         runtime = Path(os.environ.get('XDG_RUNTIME_DIR', f'/tmp/opossumwm-{os.getuid()}'))
         pidfile = runtime / f'opossumwm-swaybg-{os.environ["WAYLAND_DISPLAY"].replace("/", "_")}.pid'
         old = int(pidfile.read_text()) if pidfile.exists() else None
