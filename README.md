@@ -139,6 +139,7 @@ Use `WLR_RENDERER=pixman` if renderer initialization fails. To build `opossumwm-
 
 - [Configuration reference](docs/configuration.md)
 - [Desktop setup, portals, and screen sharing](docs/desktop.md)
+- [Wallpapers, possumwall, and optional Pywal colors](docs/wallpaper.md)
 - [Build and test guide](docs/testing.md)
 - [Architecture](docs/architecture.md)
 - [Performance notes](docs/performance.md)

@@ -21,7 +21,9 @@ def main():
         print('opossumwm-wallpaper: run inside your Wayland session', file=sys.stderr)
         return 2
     try:
-        if shutil.which('wal'):
+        if os.environ.get('OPOSSUMWM_PYWAL', '1') == '0':
+            print('opossumwm-wallpaper: Pywal colors disabled for this command', file=sys.stderr)
+        elif shutil.which('wal'):
             try:
                 subprocess.run(['wal', '-i', str(image), '-n', '-q'], check=True)
                 subprocess.run(['opossumwm-pywal'], check=True)
