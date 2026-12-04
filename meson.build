@@ -98,7 +98,6 @@ install_data('examples/desktop/waybar.jsonc',
 install_data('examples/desktop/autostart', install_dir: desktop_dir,
   install_mode: 'rwxr-xr-x')
 install_data('packaging/session/opossumwm-session', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
-install_data('tools/opossumwm-pywal', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 install_data('tools/opossumwm-wallpaper', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 install_data('packaging/session/opossumwm.desktop', install_dir: get_option('datadir') / 'wayland-sessions')
 install_data('packaging/session/opossumwm-portals.conf',
@@ -120,6 +119,8 @@ animation_unit = executable('animation-unit', ['tests/animation-unit.c', 'src/an
   include_directories: include_directories('src'),
   dependencies: [wlroots, cc.find_library('m')], c_args: ['-D_POSIX_C_SOURCE=200809L'])
 test('animation easing and styles', animation_unit)
+test('wallpaper only, no palette changes', find_program('python3'),
+  args: files('tests/test_wallpaper_only.py'))
 
 xdg_shell_client_header = custom_target('test xdg shell client header', input: xdg_shell_xml,
   output: 'xdg-shell-client.h', command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])

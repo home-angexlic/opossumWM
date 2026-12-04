@@ -151,6 +151,6 @@ If old unowned opossumWM files conflict, it backs them up under `/var/backups/op
 
 The session launcher now reports empty, missing, or invalid compositor executables instead of silently returning to the TTY. If corruption returns after a verified install, check free disk space and filesystem/storage errors rather than repeatedly reinstalling.
 
-## Wallpapers and colors
+## Wallpapers
 
-Wallpapers, possumwall, and Pywal are optional. See the [step-by-step wallpaper guide](wallpaper.md) for installing possumwall, using it without Pywal, enabling Pywal border colors, app integration, and troubleshooting.
+Wallpapers and the optional possumwall picker are independent of compositor and application themes. See the [wallpaper guide](wallpaper.md) for installation, usage, troubleshooting, and cleanup instructions for older color-changing versions.
