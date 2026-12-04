@@ -906,6 +906,7 @@ static bool read_output_mode(toml_datum_t value, struct output_rule *rule) {
 	if (!is_string(mode) || rule->width || rule->height || rule->refresh_mhz) {
 		return invalid(mode, "mode", "use a mode string or width, height and refresh_mhz");
 	}
+	rule->mode_set = true;
 	if (strcmp(mode.u.s, "preferred") == 0) {
 		return true;
 	}
@@ -950,6 +951,7 @@ static bool read_outputs(toml_datum_t table, struct config *config) {
 		if ((rule->width == 0) != (rule->height == 0) || (rule->refresh_mhz != 0 && rule->width == 0)) {
 			return invalid(value, name, "width and height must be given together to select a mode");
 		}
+		rule->mode_set |= rule->width != 0;
 		bool x_set = toml_get(value, "x").type != TOML_UNKNOWN;
 		bool y_set = toml_get(value, "y").type != TOML_UNKNOWN;
 		if (x_set != y_set) {

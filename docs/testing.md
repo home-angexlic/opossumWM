@@ -127,3 +127,7 @@ This checks that creating an xdg-dialog object does not float a normal GTK4 main
 `bash tests/session-launcher.sh` verifies that the session launcher rejects missing, empty, and silently invalid executables, and forwards normal session arguments correctly.
 
 `tests/arch-install-repair.sh CHECKOUT` is destructive and refuses to run without root and `OPOSSUM_TEST_DISPOSABLE=1`. Use only a disposable Arch container with build/runtime dependencies installed, no existing opossumWM installation, a checkout readable by `nobody`, and passwordless sudo configured for that test account (the account must not be expired). It reproduces zero-length unowned files, a corrupt cached archive, and truncated installed files. It verifies backup and recovery through real makepkg/pacman transactions, then checks that a simulated foreign package owner blocks replacement. Never run this regression on a personal installation.
+
+### Monitor reload transactions
+
+`xvfb-run -a bash tests/output-reload-smoke.sh build/opossumwm` verifies live scale and rotation changes through rendered output-state commits. `output-mode-unit` uses synthetic advertised 60 Hz and 165.003 Hz modes and mocked render/test/commit failure stages to verify mode selection, preservation, and transaction rejection. These tests do not exercise physical DRM link training, NVIDIA scanout, or the monitor accepting a high-refresh signal.

@@ -152,6 +152,7 @@ static void handle_request_state(struct wl_listener *listener, void *data) {
 		wlr_log(WLR_ERROR, "Unable to apply the requested state on %s", output->device->name);
 		return;
 	}
+	wlr_output_schedule_frame(output->device);
 	input_refresh_pointer(output->server);
 }
 
@@ -180,7 +181,7 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	}
 }
 
-static struct wlr_output_mode *configured_mode(struct wlr_output *device,
+struct wlr_output_mode *output_configured_mode(struct wlr_output *device,
 		const struct output_rule *rule) {
 	struct wlr_output_mode *mode, *best = NULL;
 	int tolerance = rule->refresh_rounded ? 500 : 0;
@@ -203,7 +204,7 @@ static bool set_enabled(struct wlr_output *device, bool enabled, const struct ou
 	struct wlr_output_mode *mode = enabled ? wlr_output_preferred_mode(device) : NULL;
 	bool custom = enabled && wlr_output_is_wl(device);
 	if (enabled && rule != NULL && rule->width != 0 && !custom) {
-		struct wlr_output_mode *selected = configured_mode(device, rule);
+		struct wlr_output_mode *selected = output_configured_mode(device, rule);
 		if (selected != NULL) {
 			mode = selected;
 		} else {
@@ -238,9 +239,11 @@ static struct wlr_output_layout_output *place_output(struct server *server,
 	return wlr_output_layout_add_auto(server->output_layout, device);
 }
 
-static void reload_mode_and_scale(struct wlr_output *device,
+void output_reload_mode_and_scale(struct output *output,
 		const struct output_rule *before, const struct output_rule *after) {
-	bool mode_changed = before->width != after->width || before->height != after->height ||
+	struct wlr_output *device = output->device;
+	bool mode_changed = before->mode_set != after->mode_set || before->refresh_rounded != after->refresh_rounded ||
+		before->width != after->width || before->height != after->height ||
 		before->refresh_mhz != after->refresh_mhz;
 	if (!device->enabled) {
 		return;
@@ -252,9 +255,9 @@ static void reload_mode_and_scale(struct wlr_output *device,
 		if (mode_changed) {
 			wlr_log(WLR_INFO, "A nested output's initial size applies when %s is reopened", device->name);
 		}
-	} else {
+	} else if (after->mode_set) {
 		struct wlr_output_mode *mode = after->width == 0 ?
-			wlr_output_preferred_mode(device) : configured_mode(device, after);
+			wlr_output_preferred_mode(device) : output_configured_mode(device, after);
 		if (mode == NULL && after->width != 0) {
 			wlr_log(WLR_ERROR, "%s does not advertise the requested mode. Keeping its current mode.", device->name);
 		} else if (mode != NULL && mode != device->current_mode) {
@@ -268,9 +271,27 @@ static void reload_mode_and_scale(struct wlr_output *device,
 	if (after->transform != device->transform) {
 		wlr_output_state_set_transform(&state, after->transform);
 	}
-	if (state.committed != 0 && !wlr_output_commit_state(device, &state)) {
-		wlr_log(WLR_ERROR, "Could not apply the new monitor settings for %s. Keeping its current settings.",
-			device->name);
+	if (state.committed != 0) {
+		/* Commit the new mode together with a rendered buffer. A mode-only
+		 * commit can blank the old framebuffer and then leave an idle desktop
+		 * without the repaint needed to light it again. Keep the existing
+		 * output state if rendering, backend testing, or commit fails. */
+		bool ready = wlr_scene_output_build_state(output->scene_output, &state, NULL);
+		bool tested = ready && wlr_output_test_state(device, &state);
+		bool committed = tested && wlr_output_commit_state(device, &state);
+		if (!committed) {
+			wlr_damage_ring_add_whole(&output->scene_output->damage_ring);
+			wlr_log(WLR_ERROR, "Monitor update failed on %s (%s). Requested %dx%d@%.3f; keeping %dx%d@%.3f.",
+				device->name, !ready ? "render" : !tested ? "backend test" : "commit",
+				after->width, after->height, after->refresh_mhz / 1000.0,
+				device->width, device->height, device->refresh / 1000.0);
+		} else {
+			wlr_log(WLR_INFO, "Applied monitor settings on %s: %dx%d@%.3f, scale %.3f",
+				device->name, device->width, device->height, device->refresh / 1000.0, device->scale);
+		}
+		/* Also retry repaint after a failed transaction; the scene may have
+		 * consumed damage while preparing a buffer for the rejected state. */
+		wlr_output_schedule_frame(device);
 	}
 	wlr_output_state_finish(&state);
 }
@@ -288,7 +309,7 @@ void output_update_config(struct server *server, const struct config *previous) 
 				(before->x != after->x || before->y != after->y))) {
 			place_output(server, output->device, after);
 		}
-		reload_mode_and_scale(output->device, before != NULL ? before : &defaults,
+		output_reload_mode_and_scale(output, before != NULL ? before : &defaults,
 			after != NULL ? after : &defaults);
 		update_background(output);
 	}

@@ -31,6 +31,10 @@ struct output {
 	struct wl_listener destroy;
 };
 
+struct wlr_output_mode *output_configured_mode(struct wlr_output *device, const struct output_rule *rule);
+
+void output_reload_mode_and_scale(struct output *output, const struct output_rule *before, const struct output_rule *after);
+
 struct output *output_find(struct server *server, struct wlr_output *device);
 
 #endif
