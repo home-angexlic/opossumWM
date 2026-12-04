@@ -261,11 +261,26 @@ static bool read_gradient(toml_datum_t table, struct effect_options *effects) {
 	return true;
 }
 
+static bool read_active_border_colors(toml_datum_t table, struct effect_options *effects) {
+	toml_datum_t value = toml_get(table, "active_border_colors");
+	if (value.type == TOML_UNKNOWN) return true;
+	if (value.type != TOML_ARRAY || value.u.arr.size < 2 ||
+			value.u.arr.size > BORDER_GRADIENT_COLORS_MAX)
+		return invalid(value, "active_border_colors", "expected 2 to 8 hex colors");
+	for (int i = 0; i < value.u.arr.size; ++i) {
+		if (!is_string(value.u.arr.elem[i]) || !parse_color(value.u.arr.elem[i], effects->active_border_colors[i]))
+			return invalid(value.u.arr.elem[i], "active_border_colors", "expected #RRGGBB or #RRGGBBAA");
+	}
+	effects->active_border_colors_count = value.u.arr.size;
+	return true;
+}
+
 static bool read_decoration(toml_datum_t table, struct effect_options *effects) {
 	return check_table(table, "decoration", "enabled rounding border_size active_border inactive_border "
-		"gradient active_border_end inactive_border_end "
+		"gradient active_border_end inactive_border_end active_border_colors "
 		"active_opacity inactive_opacity shadows shadow_color shadow_size shadow_softness shadow_offset_x shadow_offset_y shadow_only_floating") &&
 		read_gradient(table, effects) &&
+		read_active_border_colors(table, effects) &&
 		read_bool(table, "enabled", &effects->decorations) &&
 		read_bool(table, "shadows", &effects->shadows) &&
 		read_int(table, "rounding", &effects->rounding, 0, 64) &&

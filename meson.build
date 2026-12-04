@@ -98,6 +98,7 @@ install_data('examples/desktop/waybar.jsonc',
 install_data('examples/desktop/autostart', install_dir: desktop_dir,
   install_mode: 'rwxr-xr-x')
 install_data('packaging/session/opossumwm-session', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
+install_data('tools/opossumwm-pywal', install_dir: get_option('bindir'), install_mode: 'rwxr-xr-x')
 install_data('packaging/session/opossumwm.desktop', install_dir: get_option('datadir') / 'wayland-sessions')
 install_data('packaging/session/opossumwm-portals.conf',
   install_dir: get_option('datadir') / 'xdg-desktop-portal')
