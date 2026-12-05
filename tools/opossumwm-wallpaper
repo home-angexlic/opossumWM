@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Set a swaybg wallpaper without changing theme colors or app configurations."""
 import os
+import tempfile
 from pathlib import Path
 import signal
 import subprocess
@@ -8,11 +9,28 @@ import sys
 import time
 
 
+def saved_wallpaper():
+    home = Path.home()
+    state = Path(os.environ.get('XDG_STATE_HOME', home / '.local/state'))
+    return state / 'opossumwm/wallpaper'
+
+
 def main():
+    restore = len(sys.argv) == 2 and sys.argv[1] == '--restore'
     if len(sys.argv) != 2 or sys.argv[1] in ('-h', '--help'):
-        print('Usage: opossumwm-wallpaper /path/to/image')
+        print('Usage: opossumwm-wallpaper /path/to/image | --restore')
         return 0 if len(sys.argv) == 2 else 2
-    image = Path(sys.argv[1]).expanduser().resolve()
+    if restore:
+        try:
+            saved = saved_wallpaper()
+            if not saved.exists():
+                return 0
+            image = Path(saved.read_text().strip())
+        except OSError as error:
+            print(f'opossumwm-wallpaper: cannot restore wallpaper: {error}', file=sys.stderr)
+            return 1
+    else:
+        image = Path(sys.argv[1]).expanduser().resolve()
     if not image.is_file():
         print(f'opossumwm-wallpaper: image not found: {image}', file=sys.stderr)
         return 2
@@ -30,6 +48,17 @@ def main():
         if process.poll() is not None:
             raise RuntimeError('swaybg exited immediately; check that it is installed')
         pidfile.write_text(str(process.pid))
+        if not restore:
+            saved = saved_wallpaper()
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            fd, temporary = tempfile.mkstemp(prefix='.wallpaper-', dir=saved.parent)
+            try:
+                with os.fdopen(fd, 'w') as stream:
+                    stream.write(str(image) + '\n')
+                os.replace(temporary, saved)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
         if old and old != process.pid:
             try:
                 command = Path(f'/proc/{old}/comm').read_text().strip()

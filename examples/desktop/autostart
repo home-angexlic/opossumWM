@@ -30,8 +30,16 @@ if [ "${1:-}" = --direct ]; then
     if [ "$agent" != none ] && [ -x "$agent" ]; then
         "$agent" &
     fi
+    # The compositor has opened its Wayland socket by the time desktop startup runs.
+    if command -v opossumwm-wallpaper >/dev/null; then
+        opossumwm-wallpaper --restore &
+    fi
     if [ -x "$config_dir/opossumwm/autostart" ]; then
         exec "$config_dir/opossumwm/autostart"
+    fi
+else
+    if command -v opossumwm-wallpaper >/dev/null; then
+        opossumwm-wallpaper --restore &
     fi
 fi
 

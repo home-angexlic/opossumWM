@@ -31,7 +31,7 @@ To apply an image directly:
 opossumwm-wallpaper ~/Pictures/Wallpapers/my-image.jpg
 ```
 
-Both methods set the wallpaper on all monitors. They do not change app settings or your compositor's manually configured borders. If you also start `swaybg` from an autostart command, remove that redundant startup command to avoid leaving an extra wallpaper layer.
+Both methods set the wallpaper on all monitors. The selected image path is saved in `~/.local/state/opossumwm/wallpaper` (or `$XDG_STATE_HOME/opossumwm/wallpaper`) and restored when the next opossumWM desktop session starts. Keep the image at that path. They do not change app settings or your compositor's manually configured borders. If you also start `swaybg` from an autostart command, remove that redundant startup command to avoid leaving an extra wallpaper layer.
 
 ## Clean up older color-changing versions
 
@@ -50,3 +50,16 @@ Older Pywal integration may also have **overwritten values** in `~/.config/oposs
 ## Troubleshooting
 
 If the wallpaper does not apply, run `opossumwm-wallpaper /full/path/to/image` from a terminal inside opossumWM and inspect its error. Make sure `swaybg` is installed and the image exists. To use the updated helper, reinstall/update **opossumWM** as well as possumwall; upgrading the picker alone does not replace an older `opossumwm-wallpaper` executable.
+
+## Border gradient colors
+
+Edit `~/.config/opossumwm/config.toml`:
+
+```toml
+[decoration]
+border_size = 3
+gradient = "horizontal" # or "vertical"
+active_border_colors = ["#80ADF7", "#77D4C1", "#C88FFF", "#F3A6B4"]
+```
+
+Use 2 to 8 colors in `active_border_colors`. The first and last colors are the ends of the focused border gradient. `gradient = "none"` draws a solid color instead. The unfocused border uses `inactive_border` and `inactive_border_end` separately. Save the file; if changes do not reload automatically, press **Super+Shift+R**. Possumwall now changes only the wallpaper, so choose the gradient colors yourself.
