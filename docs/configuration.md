@@ -433,7 +433,7 @@ gradient_cycle_ms = 3000
 gradient_pulse = 0.12
 ```
 
-`gradient_animate` defaults to `false`; `gradient = "horizontal"` or `"vertical"` and a visible `border_size` are required. The animation cycles the focused border through the color list, wrapping smoothly from the last color to the first. `gradient_cycle_ms` controls speed (500–30000 ms), and `gradient_pulse` controls brightness variation (0–0.5). Set pulse to `0` for flowing colors without pulsing. Only the focused border animates, at up to 30 updates per second. Unfocused borders remain static. Settings reload with **Super+Shift+R**.
+`gradient_animate` defaults to `false`; `gradient = "horizontal"` or `"vertical"` and a visible `border_size` are required. The animation cycles the focused border through the color list, wrapping smoothly from the last color to the first. `gradient_cycle_ms` controls speed (500–30000 ms while animation is enabled; ignored when disabled), and `gradient_pulse` controls brightness variation (0–0.5). Set pulse to `0` for flowing colors without pulsing. Only the focused border animates, at up to 30 updates per second. Unfocused borders remain static. Settings reload with **Super+Shift+R**.
 
 The colors are evenly spaced across the focused border. Without this setting, the existing `active_border` to `active_border_end` gradient works as before. Unfocused borders still use `inactive_border` and `inactive_border_end`. `gradient = "none"` draws a solid border and does not use color stops. Hex strings accept `#RRGGBB` or `#RRGGBBAA`. Changing the list reloads live when `general.reload_on_save` is enabled.
 
