@@ -277,10 +277,13 @@ static bool read_active_border_colors(toml_datum_t table, struct effect_options 
 
 static bool read_decoration(toml_datum_t table, struct effect_options *effects) {
 	return check_table(table, "decoration", "enabled rounding border_size active_border inactive_border "
-		"gradient active_border_end inactive_border_end active_border_colors "
+		"gradient active_border_end inactive_border_end active_border_colors gradient_animate gradient_cycle_ms gradient_pulse "
 		"active_opacity inactive_opacity shadows shadow_color shadow_size shadow_softness shadow_offset_x shadow_offset_y shadow_only_floating") &&
 		read_gradient(table, effects) &&
 		read_active_border_colors(table, effects) &&
+		read_bool(table, "gradient_animate", &effects->gradient_animate) &&
+		read_int(table, "gradient_cycle_ms", &effects->gradient_cycle_ms, 500, 30000) &&
+		read_float(table, "gradient_pulse", &effects->gradient_pulse, 0, 0.5f) &&
 		read_bool(table, "enabled", &effects->decorations) &&
 		read_bool(table, "shadows", &effects->shadows) &&
 		read_int(table, "rounding", &effects->rounding, 0, 64) &&

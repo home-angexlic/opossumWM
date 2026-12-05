@@ -62,6 +62,8 @@ struct effect_options effects_default_options(void) {
 		.shadows = true,
 		.background_enabled = true,
 		.border_size = 2,
+		.gradient_cycle_ms = 3000,
+		.gradient_pulse = 0.12f,
 		.rounding = 10,
 		.shadow_size = 14, .shadow_only_floating = true,
 		.shadow_softness = 1,
@@ -207,7 +209,7 @@ static struct wlr_buffer *shadow_texture_create(int side_x, int side_y,
 }
 #endif
 
-static struct wlr_buffer *gradient_create(const struct effect_options *options, double focus) {
+static struct wlr_buffer *gradient_create(const struct effect_options *options, double focus, double phase) {
 	bool vertical = options->border_gradient == GRADIENT_VERTICAL;
 	struct effect_texture *texture = texture_create(vertical ? 1 : BORDER_RAMP_SIZE,
 		vertical ? BORDER_RAMP_SIZE : 1);
@@ -217,7 +219,24 @@ static struct wlr_buffer *gradient_create(const struct effect_options *options, 
 	for (int i = 0; i < BORDER_RAMP_SIZE; ++i) {
 		double along = (double)i / (BORDER_RAMP_SIZE - 1);
 		float active[4];
-		if (options->active_border_colors_count >= 2) {
+		if (phase >= 0) {
+			int count = options->active_border_colors_count >= 2 ? options->active_border_colors_count : 2;
+			double position = fmod((along + phase) * count, count);
+			int segment = (int)position;
+			for (int channel = 0; channel < 4; ++channel) {
+				float first = options->active_border_colors_count >= 2 ?
+					options->active_border_colors[segment][channel] :
+					(segment == 0 ? options->active_border[channel] : options->active_border_end[channel]);
+				int next = (segment + 1) % count;
+				float second = options->active_border_colors_count >= 2 ?
+					options->active_border_colors[next][channel] :
+					(next == 0 ? options->active_border[channel] : options->active_border_end[channel]);
+				active[channel] = opacity_mix(first, second, position - segment);
+			}
+			float brightness = 1 + options->gradient_pulse * sin(phase * 6.283185307179586);
+			for (int channel = 0; channel < 3; ++channel)
+				active[channel] = fminf(1, fmaxf(0, active[channel] * brightness));
+		} else if (options->active_border_colors_count >= 2) {
 			double position = along * (options->active_border_colors_count - 1);
 			int segment = fmin((int)position, options->active_border_colors_count - 2);
 			for (int channel = 0; channel < 4; ++channel)
@@ -236,6 +255,41 @@ static struct wlr_buffer *gradient_create(const struct effect_options *options, 
 		texture->pixels[i] = pixel;
 	}
 	return &texture->base;
+}
+
+/* Update one 256-pixel texture for the focused border; never repaint idle windows. */
+static int animate_gradient(void *data) {
+	struct server *server = data;
+	const struct effect_options *options = &server->config.effects;
+	if (!options->gradient_animate || options->border_gradient == GRADIENT_NONE ||
+		!options->decorations || options->border_size == 0 ||
+		server->focused_view == NULL || server->locked) {
+		return 0;
+	}
+	if (!view_gradient_visible(server)) {
+		wl_event_source_timer_update(server->gradient_timer, 250);
+		return 0;
+	}
+	uint64_t now = animation_now();
+	double phase = (double)(now % (uint64_t)options->gradient_cycle_ms) / options->gradient_cycle_ms;
+	struct wlr_buffer *ramp = gradient_create(options, 1, phase);
+	if (ramp != NULL) {
+		view_animate_gradient(server, ramp);
+		if (server->animated_border_gradient != NULL) {
+			wlr_buffer_drop(server->animated_border_gradient);
+		}
+		server->animated_border_gradient = ramp;
+	}
+	/* A timer caps animation below fast monitor refresh rates. */
+	wl_event_source_timer_update(server->gradient_timer, 33);
+	return 0;
+}
+
+void effects_gradient_wake(struct server *server) {
+	if (server->gradient_timer != NULL && server->config.effects.gradient_animate &&
+		server->config.effects.border_gradient != GRADIENT_NONE && server->focused_view != NULL) {
+		wl_event_source_timer_update(server->gradient_timer, 1);
+	}
 }
 
 static void drop_gradients(struct wlr_buffer *ramps[BORDER_GRADIENT_STEPS]) {
@@ -317,7 +371,7 @@ bool effects_configure(struct server *server, const struct effect_options *optio
 	struct wlr_buffer *ramps[BORDER_GRADIENT_STEPS] = {0};
 	if (update && gradient) {
 		for (size_t i = 0; i < BORDER_GRADIENT_STEPS; ++i) {
-			ramps[i] = gradient_create(options, (double)i / (BORDER_GRADIENT_STEPS - 1));
+			ramps[i] = gradient_create(options, (double)i / (BORDER_GRADIENT_STEPS - 1), -1);
 			if (ramps[i] == NULL) {
 				wlr_log(WLR_ERROR, "Could not allocate the border gradients");
 				drop_gradients(ramps);
@@ -349,10 +403,22 @@ bool effects_init(struct server *server) {
 		wlr_log(WLR_ERROR, "Could not create the animation scene layer");
 		return false;
 	}
+	server->gradient_timer = wl_event_loop_add_timer(wl_display_get_event_loop(server->display), animate_gradient, server);
+	if (server->gradient_timer == NULL) {
+		return false;
+	}
 	return effects_configure(server, &server->config.effects);
 }
 
 void effects_finish(struct server *server) {
+	if (server->gradient_timer != NULL) {
+		wl_event_source_remove(server->gradient_timer);
+		server->gradient_timer = NULL;
+	}
+	if (server->animated_border_gradient != NULL) {
+		wlr_buffer_drop(server->animated_border_gradient);
+		server->animated_border_gradient = NULL;
+	}
 	effects_clear_snapshots(server, NULL);
 	drop_gradients(server->border_gradients);
 #ifndef OPOSSUMWM_SCENEFX
