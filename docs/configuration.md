@@ -429,8 +429,8 @@ For moving colors and a soft brightness pulse, add:
 
 ```toml
 gradient_animate = true
-gradient_cycle_ms = 3000
-gradient_pulse = 0.12
+gradient_cycle_ms = 6000
+gradient_pulse = 0.08
 ```
 
 `gradient_animate` defaults to `false`; `gradient = "horizontal"` or `"vertical"` and a visible `border_size` are required. The animation cycles the focused border through the color list, wrapping smoothly from the last color to the first. `gradient_cycle_ms` controls speed (500–30000 ms while animation is enabled; ignored when disabled), and `gradient_pulse` controls brightness variation (0–0.5). Set pulse to `0` for flowing colors without pulsing. Only the focused border animates, at up to 30 updates per second. Unfocused borders remain static. Settings reload with **Super+Shift+R**.
