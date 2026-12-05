@@ -1,9 +1,16 @@
 #!/bin/sh
 # SPDX-License-Identifier: MIT
-binary=$(command -v opossumwm) || {
- echo "opossumWM: compositor executable is missing. Reinstall using ./install.sh from your checkout." >&2
+# Use the compositor installed beside this launcher. A stale copy earlier in PATH
+# must not break the packaged login session.
+case $0 in
+ */*) launcher_path=$0 ;;
+ *) launcher_path=$(command -v "$0") ;;
+esac
+binary=${launcher_path%/*}/opossumwm
+if [ ! -e "$binary" ]; then
+ echo "opossumWM: compositor executable is missing beside $launcher_path. Reinstall the package." >&2
  exit 127
-}
+fi
 if [ ! -s "$binary" ] || [ ! -x "$binary" ]; then
  echo "opossumWM: $binary is empty or not executable. Repair using ./install.sh from your checkout." >&2
  exit 126
