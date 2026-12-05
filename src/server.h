@@ -39,8 +39,6 @@ struct server {
 	struct wl_list ghosts;
 	size_t ghost_count, ghost_pixels;
 	struct wlr_buffer *border_gradients[BORDER_GRADIENT_STEPS];
-	struct wlr_buffer *animated_border_gradient;
-	struct wl_event_source *gradient_timer;
 #ifndef OPOSSUMWM_SCENEFX
 	struct wlr_buffer *shadow_textures[8];
 	float shadow_rgb[3], shadow_softness;
@@ -173,8 +171,6 @@ bool view_init(struct server *server);
 bool view_enable_xwayland(struct server *server);
 void view_stop_xwayland(struct server *server);
 void view_update_config(struct server *server, const struct config *previous);
-bool view_gradient_visible(struct server *server);
-bool view_animate_gradient(struct server *server, struct wlr_buffer *ramp);
 void view_finish(struct server *server);
 void view_schedule_layout(struct server *server);
 void view_restore_focus(struct server *server);

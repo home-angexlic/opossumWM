@@ -54,12 +54,9 @@ wait_for '[[ $(count) == 6 ]]'
 win=$(xdotool search --onlyvisible --class weston | tail -n1)
 xdotool windowfocus "$win" key --clearmodifiers Super_L+Shift_L+r
 wait_for '[[ $(count) == 7 ]]'
-# Disabling the effect must apply even when a stale speed is below the active range.
-printf '[decoration]\ngradient="horizontal"\ngradient_animate=false\ngradient_cycle_ms=1\n' > "$tmp/config.toml"
-wait_for '[[ $(count) == 8 ]]'
+# Old animation keys remain valid but no longer animate the border.
 printf '[decoration]\ngradient="horizontal"\ngradient_animate=true\ngradient_cycle_ms=1\n' > "$tmp/config.toml"
-wait_for 'grep -q "gradient_cycle_ms: expected at least 500 while gradient_animate is true" "$tmp/wm.log"'
-[[ $(count) == 8 ]]
+wait_for '[[ $(count) == 8 ]]'
 kill -0 "$child"
 success=1
-echo 'PASS: save, include, manual shortcut, invalid recovery, and disabled gradient speed'
+echo 'PASS: save, include, manual shortcut, invalid recovery, and removed gradient animation compatibility'
