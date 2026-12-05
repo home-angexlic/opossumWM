@@ -582,6 +582,38 @@ bool view_effects_frame(struct server *server, struct wlr_output *output, uint64
 	return more;
 }
 
+bool view_gradient_visible(struct server *server) {
+	struct view *view = server->focused_view;
+	if (view == NULL || !visible(view) || view->mode == VIEW_FULLSCREEN || view->focus_mix < 0.99f) {
+		return false;
+	}
+	for (size_t i = 0; i < 4; ++i) {
+		if (view->style.gradient_parts[i] != NULL) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool view_animate_gradient(struct server *server, struct wlr_buffer *ramp) {
+	struct view *view = server->focused_view;
+	if (view == NULL || !visible(view) || view->mode == VIEW_FULLSCREEN) {
+		return false;
+	}
+	bool changed = false;
+	for (size_t i = 0; i < 4; ++i) {
+		struct wlr_scene_buffer *part = view->style.gradient_parts[i];
+		if (part != NULL) {
+			wlr_scene_buffer_set_buffer(part, ramp);
+			changed = true;
+		}
+	}
+	if (changed) {
+		effects_schedule(view->output);
+	}
+	return changed;
+}
+
 void view_focus(struct server *server, struct view *view) {
 	if (server->stopping || server->locked ||
 			server->focused_layer != NULL || (view != NULL && !visible(view))) {
@@ -604,6 +636,7 @@ void view_focus(struct server *server, struct view *view) {
 			animate_focus(server->focused_view, false);
 		}
 		server->focused_view = view;
+		effects_gradient_wake(server);
 		if (view != NULL) {
 			wl_list_remove(&view->focus_link);
 			wl_list_insert(&server->focus_order, &view->focus_link);

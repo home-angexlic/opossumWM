@@ -83,6 +83,7 @@ void server_reload_config(struct server *server) {
 	}
 	struct config previous = server->config;
 	server->config = next;
+	effects_gradient_wake(server);
 	input_update_config(server, &previous);
 	output_update_config(server, &previous);
 	view_update_config(server, &previous);

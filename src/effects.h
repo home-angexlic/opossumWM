@@ -29,6 +29,9 @@ struct effect_options {
 	float active_border_end[4], inactive_border_end[4];
 	float active_border_colors[BORDER_GRADIENT_COLORS_MAX][4];
 	int active_border_colors_count;
+	bool gradient_animate;
+	int gradient_cycle_ms;
+	float gradient_pulse;
 	int blur_radius, blur_passes;
 };
 
@@ -53,6 +56,7 @@ const struct animation_settings *effects_animation(const struct effect_options *
 bool effects_configure(struct server *server, const struct effect_options *options);
 struct wlr_renderer *effects_create_renderer(struct wlr_backend *backend);
 bool effects_init(struct server *server);
+void effects_gradient_wake(struct server *server);
 void effects_finish(struct server *server);
 void effects_window_update(struct server *server, struct window_style *style,
 	struct wlr_scene_tree *content, struct wlr_box geometry, double scale,
