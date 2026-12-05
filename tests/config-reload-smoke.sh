@@ -50,6 +50,16 @@ kill -HUP "$child"
 wait_for '[[ $(count) == 5 ]]'
 printf '[animations.workspace]\nstyle="fade"\n' > "$tmp/animations.toml"
 wait_for '[[ $(count) == 6 ]]'
+# Verify the documented shortcut reloads without relying on the file watcher.
+win=$(xdotool search --onlyvisible --class weston | tail -n1)
+xdotool windowfocus "$win" key --clearmodifiers Super_L+Shift_L+r
+wait_for '[[ $(count) == 7 ]]'
+# Disabling the effect must apply even when a stale speed is below the active range.
+printf '[decoration]\ngradient="horizontal"\ngradient_animate=false\ngradient_cycle_ms=1\n' > "$tmp/config.toml"
+wait_for '[[ $(count) == 8 ]]'
+printf '[decoration]\ngradient="horizontal"\ngradient_animate=true\ngradient_cycle_ms=1\n' > "$tmp/config.toml"
+wait_for 'grep -q "gradient_cycle_ms: expected at least 500 while gradient_animate is true" "$tmp/wm.log"'
+[[ $(count) == 8 ]]
 kill -0 "$child"
 success=1
-echo 'PASS: save, include, atomic replace, invalid recovery, deletion, opt-out and manual re-enable'
+echo 'PASS: save, include, manual shortcut, invalid recovery, and disabled gradient speed'

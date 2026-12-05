@@ -282,7 +282,9 @@ static bool read_decoration(toml_datum_t table, struct effect_options *effects) 
 		read_gradient(table, effects) &&
 		read_active_border_colors(table, effects) &&
 		read_bool(table, "gradient_animate", &effects->gradient_animate) &&
-		read_int(table, "gradient_cycle_ms", &effects->gradient_cycle_ms, 500, 30000) &&
+		read_int(table, "gradient_cycle_ms", &effects->gradient_cycle_ms, 1, 30000) &&
+		(!effects->gradient_animate || effects->gradient_cycle_ms >= 500 ||
+			invalid(toml_get(table, "gradient_cycle_ms"), "gradient_cycle_ms", "expected at least 500 while gradient_animate is true")) &&
 		read_float(table, "gradient_pulse", &effects->gradient_pulse, 0, 0.5f) &&
 		read_bool(table, "enabled", &effects->decorations) &&
 		read_bool(table, "shadows", &effects->shadows) &&
