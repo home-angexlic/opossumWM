@@ -82,7 +82,7 @@ Use `opossumwm-session --xwayland` for a direct session. The `DISPLAY` environme
 
 ### Steam and Vesktop on Arch
 
-Install Steam from Arch's `multilib` repository and start it from the launcher or a terminal in a session started with `--xwayland`. The Arch package installed in the test environment. Steam's 32-bit bootstrap could not run because that environment cannot execute 32-bit x86 binaries. The Steam client and games still need testing on a regular Arch installation.
+Install Steam from Arch's `multilib` repository and start it from the launcher or a terminal in an opossumWM desktop session. The Arch package installs XWayland and direct desktop sessions start it automatically. The Arch package installed in the test environment. Steam's 32-bit bootstrap could not run because that environment cannot execute 32-bit x86 binaries. The Steam client and games still need testing on a regular Arch installation.
 
 Vesktop 1.7.0 opened its setup window and reached the Discord sign-in screen on native Wayland. Launch with `vesktop --ozone-platform=wayland` to select native Wayland explicitly. The nested test used software rendering, special sandbox flags, and a prefilled Vencord cache to work around test-environment restrictions. Signing in and sharing in an actual call still need testing.
 
