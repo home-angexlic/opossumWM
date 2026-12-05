@@ -13,6 +13,14 @@ uint64_t animation_now(void) {
 	return clock_gettime(CLOCK_MONOTONIC, &now) == 0 ? animation_time(&now) : 0;
 }
 
+double animation_cycle_phase(uint64_t now_ns, uint32_t cycle_ms) {
+	if (cycle_ms == 0) {
+		return 0;
+	}
+	uint64_t period_ns = (uint64_t)cycle_ms * UINT64_C(1000000);
+	return (double)(now_ns % period_ns) / (double)period_ns;
+}
+
 bool animation_parse_curve(const char *name, enum animation_curve *curve) {
 	static const char *const names[] = {"ease-out", "linear", "spring", "bounce"};
 	if (strcmp(name, "ease-in") == 0) { *curve = CURVE_EASE_IN; return true; }
