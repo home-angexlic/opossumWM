@@ -260,7 +260,8 @@ bool desktop_doctor(const char *config_path, const struct config *config) {
 		puts("[optional] Install waybar for the desktop panel.");
 	}
 	if (!desktop_has_xwayland()) {
-		puts("[optional] Install xorg-xwayland for X11 applications.");
+		puts("[fix] Install xorg-xwayland for X11 applications such as Steam.");
+		ready = false;
 	}
 	const char *agent = getenv("OPOSSUMWM_POLKIT_AGENT");
 	if (agent != NULL && strcmp(agent, "none") == 0) {

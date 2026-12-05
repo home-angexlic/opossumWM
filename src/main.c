@@ -577,8 +577,12 @@ int main(int argc, char **argv) {
 	if (xwayland && !view_enable_xwayland(&server)) {
 		goto cleanup;
 	}
-	if (!xwayland && tty && desktop && desktop_has_xwayland() && !view_enable_xwayland(&server)) {
-		wlr_log(WLR_INFO, "Continuing with native Wayland applications.");
+	if (!xwayland && tty && desktop) {
+		if (!desktop_has_xwayland()) {
+			wlr_log(WLR_ERROR, "XWayland is missing; Steam cannot connect to X. Install xorg-xwayland.");
+		} else if (!view_enable_xwayland(&server)) {
+			wlr_log(WLR_ERROR, "Could not start XWayland; Steam cannot connect to X. Run opossumwm --doctor.");
+		}
 	}
 
 	printf("WAYLAND_DISPLAY=%s\n", socket);
