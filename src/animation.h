@@ -62,7 +62,6 @@ struct appearance {
 
 uint64_t animation_time(const struct timespec *time);
 uint64_t animation_now(void);
-double animation_cycle_phase(uint64_t now_ns, uint32_t cycle_ms);
 bool animation_parse_curve(const char *name, enum animation_curve *curve);
 bool animation_parse_style(const char *name, enum animation_style *style);
 bool animation_parse_workspace_style(const char *name, enum animation_style *style);

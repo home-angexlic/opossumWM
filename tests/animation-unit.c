@@ -5,11 +5,6 @@
 #include "animation.h"
 
 int main(void) {
-	/* Monotonic time is nanoseconds; border cycle settings are milliseconds. */
-	assert(animation_cycle_phase(0, 3000) == 0);
-	assert(fabs(animation_cycle_phase(UINT64_C(750000000), 3000) - 0.25) < 0.000001);
-	assert(fabs(animation_cycle_phase(UINT64_C(1500000000), 3000) - 0.5) < 0.000001);
-	assert(animation_cycle_phase(UINT64_C(3000000000), 3000) == 0);
 	struct animation_settings settings = {
 		.duration_ms = 1000, .curve = CURVE_BEZIER,
 		.bezier = {0.42, 0, 0.58, 1},

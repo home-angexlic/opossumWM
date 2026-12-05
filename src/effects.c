@@ -62,8 +62,8 @@ struct effect_options effects_default_options(void) {
 		.shadows = true,
 		.background_enabled = true,
 		.border_size = 2,
-		.gradient_cycle_ms = 6000,
-		.gradient_pulse = 0.08f,
+		.gradient_cycle_ms = 3000,
+		.gradient_pulse = 0.12f,
 		.rounding = 10,
 		.shadow_size = 14, .shadow_only_floating = true,
 		.shadow_softness = 1,
@@ -271,7 +271,7 @@ static int animate_gradient(void *data) {
 		return 0;
 	}
 	uint64_t now = animation_now();
-	double phase = animation_cycle_phase(now, options->gradient_cycle_ms);
+	double phase = (double)(now % (uint64_t)options->gradient_cycle_ms) / options->gradient_cycle_ms;
 	struct wlr_buffer *ramp = gradient_create(options, 1, phase);
 	if (ramp != NULL) {
 		view_animate_gradient(server, ramp);

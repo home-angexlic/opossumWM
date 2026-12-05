@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=opossumWM
 Comment=Tiling Wayland session
-Exec=opossumwm-session
-TryExec=opossumwm-session
+Exec=/usr/bin/opossumwm-session
+TryExec=/usr/bin/opossumwm-session
 Type=Application
 DesktopNames=opossumwm
