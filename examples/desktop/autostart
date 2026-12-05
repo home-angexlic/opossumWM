@@ -57,5 +57,10 @@ if [ "${OPOSSUMWM_DESKTOP_NOTIFICATIONS+x}" = x ]; then
 elif command -v mako >/dev/null; then
     mako &
 fi
+if [ "${OPOSSUMWM_DESKTOP_NETWORK_APPLET+x}" = x ]; then
+    [ -z "$OPOSSUMWM_DESKTOP_NETWORK_APPLET" ] || sh -c "$OPOSSUMWM_DESKTOP_NETWORK_APPLET" &
+elif command -v nm-applet >/dev/null; then
+    nm-applet --indicator &
+fi
 [ -z "${OPOSSUMWM_DESKTOP_STARTUP:-}" ] || sh -c "$OPOSSUMWM_DESKTOP_STARTUP" &
 exec opossumwm --terminal
