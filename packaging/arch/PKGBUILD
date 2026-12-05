@@ -1,6 +1,6 @@
 pkgname=opossumwm
 pkgver=0.7.0
-pkgrel=45
+pkgrel=46
 pkgdesc='Tiling Wayland compositor with configurable effects and desktop integration'
 arch=('x86_64')
 license=('MIT')
@@ -21,7 +21,7 @@ optdepends=('udisks2: mounting drives in graphical file managers'
             'xdg-desktop-portal-wlr>=0.9.0: monitor sharing, window sharing and portal screenshots'
             'xdg-desktop-portal-gtk: general desktop dialogs'
             'scenefx: OpenGL effects with opossumwm-fx')
-source=("$pkgname::git+https://github.com/home-angexlic/opossumWM.git#branch=main")
+source=("$pkgname::git+https://github.com/home-angexlic/opossumWM.git#branch=release/opossumwm-0.1.0")
 sha256sums=('SKIP')
 
 build() {
