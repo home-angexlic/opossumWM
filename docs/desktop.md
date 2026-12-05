@@ -71,20 +71,33 @@ Swaylock uses the account's PAM authentication. opossumWM drops application inpu
 
 ## Enable XWayland
 
-Install the optional X server and request it for sessions that need X11 applications. opossumWM starts the server on the first X client connection.
+The Arch package installs XWayland. Direct desktop sessions enable it automatically; request it explicitly for a nested session. The server starts on the first X client connection.
 
 ```sh
 sudo pacman -S --needed xorg-xwayland xterm
 opossumwm --nested --xwayland --startup xterm
 ```
 
-Use `opossumwm-session --xwayland` for a direct session. The `DISPLAY` environment variable is set for programs started by that session. X11 application rules match the X11 window class in `app_id` and can also match a title. An XTerm smoke test verifies window mapping, typing, and closing. Kitty also launched and received keyboard input using native Wayland.
+The `DISPLAY` environment variable is set for programs started by a direct desktop session. X11 application rules match the X11 window class in `app_id` and can also match a title. An XTerm smoke test verifies window mapping, typing, and closing. Kitty also launched and received keyboard input using native Wayland.
 
 ### Steam and Vesktop on Arch
 
 Install Steam from Arch's `multilib` repository and start it from the launcher or a terminal in an opossumWM desktop session. The Arch package installs XWayland and direct desktop sessions start it automatically. The Arch package installed in the test environment. Steam's 32-bit bootstrap could not run because that environment cannot execute 32-bit x86 binaries. The Steam client and games still need testing on a regular Arch installation.
 
 Vesktop 1.7.0 opened its setup window and reached the Discord sign-in screen on native Wayland. Launch with `vesktop --ozone-platform=wayland` to select native Wayland explicitly. The nested test used software rendering, special sandbox flags, and a prefilled Vencord cache to work around test-environment restrictions. Signing in and sharing in an actual call still need testing.
+
+## VPNs and NetworkManager
+
+opossumWM does not manage VPN connections itself. It starts a PolicyKit agent for authentication and provides a Waybar system tray. When `nm-applet` is installed, the default desktop startup adds its NetworkManager icon to that tray. Set `OPOSSUMWM_DESKTOP_NETWORK_APPLET=` before starting the session to disable it, or set the variable to a different applet command. A custom `~/.config/opossumwm/autostart` replaces the default startup and must launch the applet itself.
+
+For Proton VPN or another NetworkManager based VPN on Arch, install and start the system network service first:
+
+```sh
+sudo pacman -S --needed networkmanager network-manager-applet gnome-keyring libsecret
+sudo systemctl enable --now NetworkManager
+```
+
+Install your chosen VPN client separately. NetworkManager and the VPN client provide the tunnel, DNS, and kill switch; opossumWM does not replace those components. If the VPN client cannot save credentials, check whether a Secret Service provider such as GNOME Keyring is running in your user session. Your login manager's PAM configuration controls automatic keyring unlock; opossumWM does not alter PAM or store VPN passwords. If authentication dialogs are missing, run `opossumwm --doctor` to check the PolicyKit agent.
 
 ## Screen sharing and portals
 
