@@ -82,7 +82,7 @@ Blur applies behind floating windows on SceneFX. Radius ranges from 1 to 30, pas
 
 ## Animations
 
-The shipped config lists `[animations.window_open]`, `[animations.window_close]`, and `[animations.workspace]` explicitly, with separate styles, durations, and easing controls. Change those existing sections directly. The optional `[animations.window]` shorthand remains supported for shared opening and closing defaults.
+The starter config lists `[animations.window_open]`, `[animations.window_close]`, and `[animations.workspace]` with their common settings. Add easing, opacity, and other controls only when needed. Change those existing sections directly. The optional `[animations.window]` shorthand remains supported for shared opening and closing defaults.
 
 By default, windows zoom in over 200 ms and shrink/fade out over 160 ms. Workspace switching uses its own 320 ms full-monitor push with smooth acceleration/deceleration. Workspace movement stays within the output bounds on multi-monitor layouts.
 

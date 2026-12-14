@@ -262,6 +262,12 @@ bool desktop_doctor(const char *config_path, const struct config *config) {
 	if (!desktop_has_xwayland()) {
 		puts("[fix] Install xorg-xwayland for X11 applications such as Steam.");
 		ready = false;
+	} else if (getenv("XDG_CURRENT_DESKTOP") != NULL &&
+			strcmp(getenv("XDG_CURRENT_DESKTOP"), "opossumwm") == 0) {
+		const char *xdisplay = getenv("DISPLAY");
+		puts(xdisplay != NULL && *xdisplay != '\0' ?
+			"[ok] DISPLAY is set for X11 applications." :
+			"[fix] DISPLAY is unset; restart the opossumWM session before launching Steam.");
 	}
 	const char *agent = getenv("OPOSSUMWM_POLKIT_AGENT");
 	if (agent != NULL && strcmp(agent, "none") == 0) {
@@ -271,6 +277,18 @@ bool desktop_doctor(const char *config_path, const struct config *config) {
 		puts("[ok] A PolicyKit authentication agent is available for direct desktop sessions.");
 	} else {
 		puts("[fix] Install polkit-gnome or set OPOSSUMWM_POLKIT_AGENT to an executable path.");
+		ready = false;
+	}
+	if (command_available("busctl") && runtime_has("bus")) {
+		char line[96];
+		if (command_line("busctl --user --timeout=2s get-name-owner org.freedesktop.secrets 2>/dev/null", line, sizeof(line)))
+			puts("[ok] Secret Service is available for application credentials.");
+		else
+			puts("[optional] No Secret Service is running. Install and start gnome-keyring if a VPN app cannot save credentials.");
+		if (command_line("busctl --system --timeout=2s get-name-owner org.freedesktop.NetworkManager 2>/dev/null", line, sizeof(line)))
+			puts("[ok] NetworkManager is running for VPN connections.");
+		else
+			puts("[optional] NetworkManager is unavailable. Run sudo systemctl enable --now NetworkManager if your VPN uses it.");
 	}
 	if (command_available("wl-clip-persist")) {
 		puts("[ok] Clipboard persistence is available for desktop sessions.");
