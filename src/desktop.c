@@ -279,6 +279,15 @@ bool desktop_doctor(const char *config_path, const struct config *config) {
 		puts("[fix] Install polkit-gnome or set OPOSSUMWM_POLKIT_AGENT to an executable path.");
 		ready = false;
 	}
+	if (command_available("busctl")) {
+		char owner[96];
+		if (command_line("busctl --system --timeout=2s get-name-owner org.freedesktop.PolicyKit1 2>/dev/null", owner, sizeof(owner))) {
+			puts("[ok] PolicyKit system service is available for authentication requests.");
+		} else {
+			puts("[fix] PolicyKit system service is unavailable. Check polkit.service and your system D-Bus session.");
+			ready = false;
+		}
+	}
 	if (command_available("busctl") && runtime_has("bus")) {
 		char line[96];
 		if (command_line("busctl --user --timeout=2s get-name-owner org.freedesktop.secrets 2>/dev/null", line, sizeof(line)))

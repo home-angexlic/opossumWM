@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Read-only health and resource report for the current opossumWM session."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import time
+
+TICKS = os.sysconf('SC_CLK_TCK')
+
+
+def process(pid):
+    root = Path('/proc') / str(pid)
+    if root.stat().st_uid != os.getuid():
+        raise ValueError('process belongs to another user')
+    args = (root / 'cmdline').read_bytes().replace(b'\0', b' ').decode(errors='replace')
+    name = Path(args.split(' ', 1)[0]).name
+    if name not in ('opossumwm', 'opossumwm-fx'):
+        raise ValueError('process is not opossumWM')
+    return root, args.strip()
+
+
+def find_process():
+    matches = []
+    for path in Path('/proc').iterdir():
+        if not path.name.isdigit():
+            continue
+        try:
+            root, args = process(int(path.name))
+            matches.append((root, args))
+        except (OSError, ValueError):
+            continue
+    if not matches:
+        raise ValueError('no opossumWM process owned by this user')
+    return next((entry for entry in matches if '--tty' in entry[1]), matches[0])
+
+
+def cpu_ticks(root):
+    fields = (root / 'stat').read_text().rsplit(')', 1)[1].split()
+    return int(fields[11]) + int(fields[12])
+
+
+def memory_kib(root):
+    text = (root / 'smaps_rollup').read_text()
+    return {key: int(next(line.split()[1] for line in text.splitlines()
+                          if line.startswith(key + ':'))) for key in ('Rss', 'Pss')}
+
+
+def run(command):
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=8, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f'unavailable: {error}'
+    return result.stdout.strip() or f'unavailable: {result.stderr.strip()}'
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Check opossumWM displays, desktop services, CPU and RAM')
+    parser.add_argument('--pid', type=int, help='inspect this opossumWM process')
+    parser.add_argument('--seconds', type=float, default=5, help='sampling duration, 1 to 30 seconds')
+    args = parser.parse_args()
+    if not 1 <= args.seconds <= 30:
+        parser.error('--seconds must be between 1 and 30')
+    print('Desktop checks:')
+    print(run(['opossumwm', '--doctor']))
+    print('\nMonitor modes:')
+    print(run(['opossumwm', '--list-outputs']))
+    try:
+        root, command = process(args.pid) if args.pid else find_process()
+        before = cpu_ticks(root)
+        start = time.monotonic()
+        time.sleep(args.seconds)
+        elapsed = time.monotonic() - start
+        cpu = (cpu_ticks(root) - before) / TICKS / elapsed * 100
+        mem = memory_kib(root)
+        print(f'\nProcess {root.name}: {command}')
+        print(f'CPU: {cpu:.2f}% of one core over {elapsed:.1f}s')
+        print(f'RAM: RSS {mem["Rss"] / 1024:.1f} MiB, PSS {mem["Pss"] / 1024:.1f} MiB')
+    except (OSError, ValueError) as error:
+        print(f'\nResource sample unavailable: {error}')
+
+
+if __name__ == '__main__':
+    main()
