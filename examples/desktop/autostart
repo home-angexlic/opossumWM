@@ -30,6 +30,14 @@ if [ "${1:-}" = --direct ]; then
     if [ "$agent" != none ] && [ -x "$agent" ]; then
         "$agent" &
     fi
+    # Some login managers do not start a Secret Service provider. Start the
+    # installed keyring only when no provider already owns the bus name.
+    if [ "${OPOSSUMWM_SECRET_SERVICE:-1}" = 1 ] &&
+       command -v gnome-keyring-daemon >/dev/null && command -v busctl >/dev/null &&
+       [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] &&
+       ! busctl --user --timeout=2s get-name-owner org.freedesktop.secrets >/dev/null 2>&1; then
+        gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1
+    fi
     # The compositor has opened its Wayland socket by the time desktop startup runs.
     if command -v opossumwm-wallpaper >/dev/null; then
         opossumwm-wallpaper --restore &

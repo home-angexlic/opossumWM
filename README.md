@@ -23,7 +23,7 @@ Choose **opossumWM** in your login manager, or start `opossumwm-session` from a 
 opossumwm --nested --desktop
 ```
 
-Run `opossumwm --doctor` to check your setup. See [troubleshooting](docs/troubleshooting.md) for app and session logs. Press **Super+Shift+Escape** to exit.
+Run `opossumwm --doctor` to check your setup, or `opossumwm-health` inside the session for monitor modes, CPU, and RAM. See [troubleshooting](docs/troubleshooting.md) for app and session logs. Press **Super+Shift+Escape** to exit.
 
 <details>
 <summary>Update an existing installation</summary>

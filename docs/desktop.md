@@ -97,7 +97,7 @@ sudo pacman -S --needed networkmanager network-manager-applet gnome-keyring libs
 sudo systemctl enable --now NetworkManager
 ```
 
-Install your chosen VPN client separately. NetworkManager and the VPN client provide the tunnel, DNS, and kill switch; opossumWM does not replace those components. If the VPN client cannot save credentials, check whether a Secret Service provider such as GNOME Keyring is running in your user session. Your login manager's PAM configuration controls automatic keyring unlock; opossumWM does not alter PAM or store VPN passwords. If authentication dialogs are missing, run `opossumwm --doctor` to check the PolicyKit agent.
+Install your chosen VPN client separately. NetworkManager and the VPN client provide the tunnel, DNS, and kill switch; opossumWM does not replace those components. The default direct startup starts GNOME Keyring's Secret Service component only if it is installed and no provider already owns the bus name. Set `OPOSSUMWM_SECRET_SERVICE=0` before login to disable that behavior. A custom opossumWM autostart replaces the default startup and must start the desired provider itself. Your login manager's PAM configuration controls automatic keyring unlock; opossumWM does not alter PAM or store VPN passwords. If authentication dialogs are missing, run `opossumwm --doctor` to check the PolicyKit agent.
 
 ## Screen sharing and portals
 

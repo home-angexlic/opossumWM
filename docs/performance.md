@@ -1,4 +1,10 @@
-# Phase 6 performance checks
+# Performance checks
+
+## Check a physical session
+
+Run `opossumwm-health` inside opossumWM. It prints current and advertised monitor modes, desktop service checks, and a five-second CPU/RAM sample of the running compositor. Run it once while the desktop is idle and once while moving windows or changing workspaces. Use `--seconds 10` for a longer sample. CPU is expressed as a percentage of one core; RSS and PSS report only the compositor process. This report does not measure GPU memory or input latency.
+
+On a mixed-refresh setup, confirm that DP-2 shows 1920×1080 at 165 Hz and HDMI-A-1 shows 1920×1080 at 75 Hz. If either remains at 60 Hz, compare its `current` mode with the corresponding `[outputs."..."]` entry in your personal config. Use the `--frame-trace` instructions below to investigate frame pacing on each output. Physical NVIDIA results must be measured on the machine with that GPU.
 
 ## Nested Arch Linux results
 
