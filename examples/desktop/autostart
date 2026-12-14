@@ -63,4 +63,11 @@ elif command -v nm-applet >/dev/null; then
     nm-applet --indicator &
 fi
 [ -z "${OPOSSUMWM_DESKTOP_STARTUP:-}" ] || sh -c "$OPOSSUMWM_DESKTOP_STARTUP" &
+if [ "${1:-}" = --direct ] && [ "${OPOSSUMWM_WELCOME:-1}" = 1 ] && command -v foot >/dev/null; then
+    state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/opossumwm
+    if [ ! -e "$state_dir/welcomed" ] && mkdir -p "$state_dir"; then
+        : > "$state_dir/welcomed"
+        exec foot -e sh -c 'printf "Welcome to opossumWM\n\nSuper+Enter  terminal\nSuper+D      applications\nSuper+1–9    workspaces\nSuper+Shift+R reload config\n\nConfig: ~/.config/opossumwm/config.toml\nCheck:  opossumwm --doctor\n\nPress Enter to close.\n"; read -r _'
+    fi
+fi
 exec opossumwm --terminal

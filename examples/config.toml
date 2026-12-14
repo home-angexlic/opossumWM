@@ -1,16 +1,11 @@
-# opossumWM — save this file to apply changes automatically.
-# Super+Shift+R also reloads manually.
-# Full reference: docs/configuration.md
-# Optional extra files, loaded before this file:
-# include = ["keys.toml", "rules.toml", "monitors.toml"]
+# opossumWM starter config. Full options: docs/configuration.md
+# Save to reload, or press Super+Shift+R.
+# Existing personal configs are never overwritten by updates.
 
-# Desktop apps and startup commands. Empty strings disable a component.
 [desktop]
 terminal = "foot"
 launcher = "rofi -show drun"
-# bar = "waybar"             # Omit to use the bundled workspace bar when needed.
 notifications = "mako"
-startup = ""
 
 [general]
 reload_on_save = true
@@ -19,122 +14,41 @@ gaps_inner = 8
 gaps_outer = 8
 focus = "pointer"
 fullscreen_confine = true
-# gaps_inner_x = 8
-# gaps_inner_y = 8
-# gaps_outer_x = 8
-# gaps_outer_y = 8
-# cursor_theme = "Bibata-Modern-Ice"
-# cursor_size = 24
-# new_is_master = false
-# gaps_single = 4
 
 [theme]
 background = "#0E131B"
 
 [decoration]
 border_size = 2
-gradient = "none"              # none, horizontal, vertical
+gradient = "none" # horizontal or vertical for a static gradient
 active_border = "#80ADF7"
 active_border_end = "#CC87F7"
-# active_border_colors = ["#80ADF7", "#77D4C1", "#C88FFF", "#F3A6B4"] # 2 to 8 colors; set gradient to horizontal or vertical.
 inactive_border = "#3D4D6E"
-inactive_border_end = "#5E4778"
-active_opacity = 1.0
-inactive_opacity = 1.0
 shadows = true
-shadow_size = 14
-# shadow_offset_x = 0
-# shadow_offset_y = 4
-# shadow_only_floating = true
-shadow_color = "#00000080"
-# rounding = 10                # Requires opossumwm-fx
 
-# Window opening and closing have separate controls.
-# Styles: zoom, pop, scale, slide, fade, slide-fade, slide-zoom, expand.
-# Easing: ease-in, ease-out, ease-in-out, linear, spring, bounce, or [x1, y1, x2, y2].
 [animations.window_open]
-enabled = true
 style = "zoom"
 duration_ms = 200
-speed = 1.0
-easing = "ease-out"
-initial_opacity = 0.18
-# zoom_ratio = 0.92            # Override the style's starting scale.
-# direction = "up"             # Applies to sliding styles.
-# distance = 48
-# opacity_easing = [0.16, 1.0, 0.3, 1.0]
-# stiffness = 100              # Spring easing only.
-# damping = 6
 
 [animations.window_close]
-enabled = true
 style = "zoom"
 duration_ms = 160
-speed = 1.0
-easing = "ease-in"
-end_opacity = 0.0
-# zoom_ratio = 0.92            # Override the style's closing scale.
-# direction = "down"
-# distance = 48
-# opacity_easing = "linear"
-# stiffness = 100
-# damping = 6
 
-# Workspace switching uses its own effect, duration, and curve.
-# Styles: workspace-push, workspace-cover, workspace-sweep, workspace-lift,
-#         workspace-crossfade, workspace-focus.
 [animations.workspace]
-enabled = true
 style = "workspace-push"
 duration_ms = 320
-speed = 1.0
-easing = "ease-in-out"
-direction = "auto"
-# distance = 160              # Sweep/lift only; push/cover travel a full monitor.
-# zoom_ratio = 0.9             # Scaling styles only; workspaces cap this at 1.
-initial_opacity = 0.0          # Begin fully hidden; outgoing workspace fades away.
-# end_opacity = 0.0
-# opacity_easing = "linear"
-# stiffness = 100
-# damping = 6
 
-# Optional dialog effects, independent of ordinary windows.
-# [animations.dialog_open]
-# style = "slide-zoom"
-# duration_ms = 180
-# [animations.dialog_close]
-# style = "fade"
-# duration_ms = 140
-
-# Optional mouse acceleration. Raw game deltas remain unaccelerated.
-# [pointer]
-# accel_profile = "flat"       # default, flat, adaptive
-# accel_speed = 0.0            # -1.0 .. 1.0
-
-# Optional shortcuts. Unspecified shortcuts keep their defaults.
+# Change or add shortcuts without replacing the defaults:
 # [keys]
 # "Super+Return" = "exec:kitty"
 
-# Optional app rule.
-# [[rules]]
-# app_id = "my.app"
-# floating = true
-# dialog = true
-# [rules.animations]
-# window_open = { style = "slide-zoom", duration_ms = 180 }
-# window_close = { style = "fade", duration_ms = 140 }
-
-# Optional monitor. Run opossumwm --list-outputs for names, modes and TOML.
+# Find monitor names with: opossumwm --list-outputs
 # [outputs."DP-1"]
 # mode = "1920x1080@165"
-# scale = 1.0
 # x = 0
 # y = 0
 
-# [keyboard]
-# numlock = true
-
-# Media keys work by default. Override in [keys] if needed.
-# "XF86AudioRaiseVolume" = "exec:wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"
-# "XF86AudioLowerVolume" = "exec:wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
-# "XF86AudioMute" = "exec:wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+# Add app rules:
+# [[rules]]
+# app_id = "example-app"
+# floating = true

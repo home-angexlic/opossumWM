@@ -96,6 +96,16 @@ static bool steam_class(const char *name) {
 	return name != NULL && (strcasecmp(name, "steam") == 0 || strcasecmp(name, "steamwebhelper") == 0);
 }
 
+static bool vesktop_dialog_window(struct wlr_xwayland_surface *surface) {
+	const char *name = surface->class != NULL ? surface->class : surface->instance;
+	const char *title = surface->title;
+	if (name == NULL || title == NULL ||
+			(strcasecmp(name, "vesktop") != 0 && strcasecmp(name, "discord") != 0))
+		return false;
+	return strcasecmp(title, "Settings") == 0 || strcasecmp(title, "User Settings") == 0 ||
+		strcasecmp(title, "Update") == 0 || strcasecmp(title, "Updater") == 0;
+}
+
 static bool steam_client(struct wlr_xwayland_surface *surface) {
 	return steam_class(surface->class) || steam_class(surface->instance);
 }
@@ -136,7 +146,7 @@ static bool steam_dialog_window(struct wlr_xwayland_surface *surface) {
 
 static bool x11_is_dialog(struct view *view) {
 	struct wlr_xwayland_surface *surface = view->x11;
-	return view->steam_dialog || surface->parent != NULL || surface->modal ||
+	return view->steam_dialog || vesktop_dialog_window(surface) || surface->parent != NULL || surface->modal ||
 		wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_DIALOG) ||
 		wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_UTILITY) ||
 		wlr_xwayland_surface_has_window_type(surface, WLR_XWAYLAND_NET_WM_WINDOW_TYPE_SPLASH);
@@ -1927,6 +1937,9 @@ static void map_view(struct view *view, struct view *parent, struct wlr_output *
 		view->toplevel == NULL ? "XWayland" : "Wayland", app_id != NULL ? app_id : "",
 		mode == VIEW_FULLSCREEN ? "fullscreen" : mode == VIEW_MAXIMIZED ? "maximized" :
 		view->floating ? "floating" : "tiled", view->box.width, view->box.height, view->box.x, view->box.y);
+	wlr_log(WLR_DEBUG, "Window role: app=%s title=%s dialog=%s parent=%s",
+		app_id != NULL ? app_id : "unknown", view_title(view) != NULL ? view_title(view) : "unknown",
+		view->dialog ? "yes" : "no", parent != NULL ? "yes" : "no");
 }
 
 static void handle_map(struct wl_listener *listener, void *data) {

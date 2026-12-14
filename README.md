@@ -23,12 +23,12 @@ Choose **opossumWM** in your login manager, or start `opossumwm-session` from a 
 opossumwm --nested --desktop
 ```
 
-Run `opossumwm --doctor` to check your setup. Press **Super+Shift+Escape** to exit.
+Run `opossumwm --doctor` to check your setup. See [troubleshooting](docs/troubleshooting.md) for app and session logs. Press **Super+Shift+Escape** to exit.
 
 <details>
 <summary>Update an existing installation</summary>
 
-Run these commands from the root of your release checkout. Log out and back in after installing.
+Run these commands from the root of your release checkout. Log out and back in after installing. For automatic recovery from a damaged checkout or package, run `./update.sh` from the checkout root; it preserves the old folder and your personal config.
 
 ```sh
 git pull --ff-only
