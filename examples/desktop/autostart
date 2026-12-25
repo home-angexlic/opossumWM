@@ -17,16 +17,23 @@ if [ "${1:-}" = --direct ]; then
            command -v systemctl >/dev/null; then
             # A portal already running from another login keeps its old desktop and display.
             # Start the backend even if it wasn't active when the frontend first probed it.
-            if [ -x /usr/lib/xdg-desktop-portal-wlr ]; then
+            if [ -x /usr/lib/xdg-desktop-portal-wlr ] || [ -x /usr/libexec/xdg-desktop-portal-wlr ]; then
                 systemctl --user restart xdg-desktop-portal-wlr.service
             fi
-            if [ -x /usr/lib/xdg-desktop-portal ]; then
+            if [ -x /usr/lib/xdg-desktop-portal ] || [ -x /usr/libexec/xdg-desktop-portal ]; then
                 systemctl --user restart xdg-desktop-portal.service
             fi
         fi
     fi
     # Register the desktop authentication agent in this login session.
-    agent=${OPOSSUMWM_POLKIT_AGENT-/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1}
+    agent=${OPOSSUMWM_POLKIT_AGENT-}
+    if [ -z "$agent" ]; then
+        if [ -x /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 ]; then
+            agent=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+        elif command -v lxpolkit >/dev/null 2>&1; then
+            agent=$(command -v lxpolkit)
+        fi
+    fi
     if [ "$agent" != none ] && [ -x "$agent" ]; then
         "$agent" &
     fi

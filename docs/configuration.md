@@ -288,7 +288,7 @@ notifications = "swaync"
 startup = "swaybg -i ~/Pictures/wallpaper.png"
 ```
 
-Commands support arguments and shell quoting. Use an empty string to disable a component. Omit `bar` to keep the default Waybar startup with its workspace configuration. Omitted settings retain the default apps. Install replacement applications before selecting them.
+Commands support arguments and shell quoting. Use an empty string to disable a component. Omit `bar` to keep the default Waybar startup with its workspace configuration. When `notifications` is omitted, the session starts Mako only if it is installed. Mako is optional; install a replacement before selecting it.
 
 Super+Enter, Super+D, and the command-line terminal and launcher helpers use these choices. Reload with Super+Shift+R for terminal and launcher changes. Log out and back in for bar, notification daemon, and startup changes. Each startup command runs once per desktop session. An existing executable custom autostart script still takes precedence over the standard bar and notification startup.
 

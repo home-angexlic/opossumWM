@@ -180,13 +180,17 @@ static void doctor_portal(void) {
 		return;
 	}
 	char version[96], release[64];
-	if (command_line("pacman -Q xdg-desktop-portal-wlr 2>/dev/null", version, sizeof(version)) &&
-			sscanf(version, "%*s %63s", release) == 1) {
+	if ((command_line("pacman -Q xdg-desktop-portal-wlr 2>/dev/null", version, sizeof(version)) ||
+			command_line("dpkg-query -W -f='${Version}' xdg-desktop-portal-wlr 2>/dev/null", version, sizeof(version))) &&
+			sscanf(version, "%63s", release) == 1) {
+		if (strchr(version, ' ') != NULL) {
+			sscanf(version, "%*s %63s", release);
+		}
 		int major, minor;
 		const char *numbers = strchr(release, ':');
 		numbers = numbers == NULL ? release : numbers + 1;
 		if (sscanf(numbers, "%d.%d", &major, &minor) == 2 && major == 0 && minor < 9) {
-			printf("[hint] xdg-desktop-portal-wlr %s needs an upgrade for window sharing. See packaging/portal-wlr.\n", release);
+			printf("[hint] xdg-desktop-portal-wlr %s needs an upgrade for window sharing (0.9.0 or later).\n", release);
 			return;
 		}
 		printf("[ok] xdg-desktop-portal-wlr %s is installed.\n", release);
@@ -242,7 +246,7 @@ bool desktop_doctor(const char *config_path, const struct config *config) {
 		}
 		printf("[ok] Monospace font%s is available.\n", family != NULL ? family : "");
 	} else if (strcmp(terminal_command(), "foot") == 0) {
-		puts("[fix] Foot needs a monospace font. Run sudo pacman -S --needed ttf-dejavu.");
+		puts("[fix] Foot needs a monospace font. Install ttf-dejavu (Arch) or fonts-dejavu-core (Debian).");
 		ready = false;
 	} else {
 		puts("[hint] No monospace font was found. Install ttf-dejavu for terminal applications.");
@@ -253,14 +257,14 @@ bool desktop_doctor(const char *config_path, const struct config *config) {
 	} else if (command_available("rofi")) {
 		puts("[ok] Rofi is available.");
 	} else {
-		puts("[fix] The launcher is missing. Run sudo pacman -S --needed rofi.");
+		puts("[fix] The launcher is missing. Install rofi with your package manager.");
 		ready = false;
 	}
 	if (!command_available("waybar")) {
 		puts("[optional] Install waybar for the desktop panel.");
 	}
 	if (!desktop_has_xwayland()) {
-		puts("[fix] Install xorg-xwayland for X11 applications such as Steam.");
+		puts("[fix] Install xorg-xwayland (Arch) or xwayland (Debian) for X11 applications such as Steam.");
 		ready = false;
 	} else if (getenv("XDG_CURRENT_DESKTOP") != NULL &&
 			strcmp(getenv("XDG_CURRENT_DESKTOP"), "opossumwm") == 0) {
@@ -273,10 +277,11 @@ bool desktop_doctor(const char *config_path, const struct config *config) {
 	if (agent != NULL && strcmp(agent, "none") == 0) {
 		puts("[info] The session PolicyKit agent is disabled by OPOSSUMWM_POLKIT_AGENT.");
 	} else if (executable(agent != NULL ? agent :
-			"/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")) {
+			"/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1") ||
+			(agent == NULL && command_available("lxpolkit"))) {
 		puts("[ok] A PolicyKit authentication agent is available for direct desktop sessions.");
 	} else {
-		puts("[fix] Install polkit-gnome or set OPOSSUMWM_POLKIT_AGENT to an executable path.");
+		puts("[fix] Install polkit-gnome (Arch), lxpolkit (Debian), or set OPOSSUMWM_POLKIT_AGENT to an executable path.");
 		ready = false;
 	}
 	if (command_available("busctl")) {

@@ -1,12 +1,12 @@
 # opossumWM
 
-A lightweight, configurable Wayland compositor for Arch Linux. Configure tiling, monitors, colors, animations, and shortcuts in TOML.
+A lightweight, configurable Wayland compositor for Arch Linux and Debian testing. Configure tiling, monitors, colors, animations, and shortcuts in TOML.
 
 [Install](#install) · [Features](#features) · [Shortcuts](#shortcuts) · [Configuration](#configuration) · [Documentation](#documentation)
 
 ## Install
 
-The package targets **Arch Linux x86_64** and wlroots 0.20.2 or newer in the 0.20 series. Build and install from the release branch:
+On **Arch Linux x86_64**, build and install from the release branch:
 
 ```sh
 sudo pacman -Syu --needed git base-devel
@@ -16,6 +16,8 @@ makepkg -si
 ```
 
 The standard Arch `makepkg -si` workflow installs dependencies, builds, runs checks, and installs through pacman. Personal configuration is preserved. Debug packages are disabled by default.
+
+On **Debian testing amd64**, use the native Debian package recipe. See the [Debian installation guide](docs/debian.md) for the full commands and current portal limitations. Debian 13 stable does not ship the required wlroots 0.20 development package.
 
 Choose **opossumWM** in your login manager, or start `opossumwm-session` from a local text console. To try it in a window inside an existing Wayland session:
 
@@ -50,7 +52,7 @@ If an old cached package is corrupt, run `makepkg -Cfsi` in `packaging/arch` to 
 - **Tiling and window controls.** Dwindle, master-stack, and monocle layouts with adjustable gaps and master count. Drag tiles, float windows, or tuck one away in the scratchpad.
 - **Independent monitors.** Nine workspaces per monitor with remembered layout and focus. Configure each connector’s resolution, refresh rate, position, scale, and rotation. Discover connected monitors with `opossumwm --list-outputs`.
 - **Editable appearance.** Set background and border colors, static gradients, shadow offsets, opacity, cursor theme, and animation timing directly. Adjust horizontal and vertical gaps independently. Choose window and workspace effects, per-app animation rules, dialog effects, and cubic Bézier easing. The optional `opossumwm-fx` build adds GPU rounding and blur through SceneFX.
-- **Desktop integration.** Foot, Waybar, Rofi, Mako, clipboard persistence, and a PolicyKit agent for direct sessions. Optional XWayland supports X11 applications. Monitor and window sharing use PipeWire and `xdg-desktop-portal-wlr` 0.9.0 or newer. [Desktop setup](docs/desktop.md)
+- **Desktop integration.** Foot, Waybar, Rofi, optional notifications, clipboard persistence, and a PolicyKit agent for direct sessions. Optional XWayland supports X11 applications. Monitor and window sharing use PipeWire and `xdg-desktop-portal-wlr` 0.9.0 or newer. [Desktop setup](docs/desktop.md)
 
 ## Shortcuts
 
@@ -145,5 +147,6 @@ Use `WLR_RENDERER=pixman` if renderer initialization fails. To build `opossumwm-
 - [Performance notes](docs/performance.md)
 - [Roadmap](docs/roadmap.md)
 - [Arch package recipe](packaging/arch/PKGBUILD)
+- [Debian testing installation](docs/debian.md)
 
 Licensed under [MIT](LICENSE). The compositor is based on the [wlroots TinyWL example](https://gitlab.freedesktop.org/wlroots/wlroots/-/tree/0.20.2/tinywl).
