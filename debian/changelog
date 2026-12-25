@@ -1,0 +1,5 @@
+opossumwm (0.7.0) unstable; urgency=medium
+
+  * Add a Debian testing package for the wlroots 0.20 and SceneFX builds.
+
+ -- opossumWM contributors <noreply@github.com>  Mon, 14 Dec 2026 00:00:00 +0000

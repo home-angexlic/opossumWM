@@ -1,0 +1,28 @@
+name: Debian testing package
+
+on:
+  push:
+    branches: [main, release/opossumwm-0.1.0]
+  pull_request:
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    container: debian:testing
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git build-essential debhelper meson ninja-build pkgconf \
+            libwlroots-0.20-dev libscenefx-0.5-dev libwayland-dev \
+            wayland-protocols libxkbcommon-dev libinput-dev libdrm-dev \
+            libpixman-1-dev python3
+      - name: Build package and run tests
+        run: dpkg-buildpackage -us -uc -b
+      - name: Verify package contents
+        run: |
+          dpkg-deb --contents ../opossumwm_0.7.0_amd64.deb | grep -q '/usr/bin/opossumwm$'
+          dpkg-deb --contents ../opossumwm_0.7.0_amd64.deb | grep -q '/usr/bin/opossumwm-session$'
+          dpkg-deb --contents ../opossumwm_0.7.0_amd64.deb | grep -q '/usr/share/wayland-sessions/opossumwm.desktop$'

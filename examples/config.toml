@@ -5,7 +5,7 @@
 [desktop]
 terminal = "foot"
 launcher = "rofi -show drun"
-notifications = "mako"
+# notifications = "swaync" # optional; Mako starts automatically if installed
 
 [general]
 reload_on_save = true

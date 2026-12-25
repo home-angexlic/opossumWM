@@ -1,0 +1,42 @@
+Source: opossumwm
+Section: x11
+Priority: optional
+Maintainer: opossumWM contributors <noreply@github.com>
+Build-Depends: debhelper-compat (= 13),
+ meson (>= 1.2),
+ ninja-build,
+ pkgconf,
+ libwlroots-0.20-dev (>= 0.20.2),
+ libscenefx-0.5-dev (>= 0.5),
+ libwayland-dev (>= 1.23),
+ wayland-protocols (>= 1.44),
+ libxkbcommon-dev,
+ libinput-dev,
+ libdrm-dev,
+ libpixman-1-dev,
+ python3
+Standards-Version: 4.7.0
+Homepage: https://github.com/home-angexlic/opossumWM
+Rules-Requires-Root: no
+
+Package: opossumwm
+Architecture: amd64
+Depends: ${shlibs:Depends}, ${misc:Depends},
+ foot,
+ fontconfig,
+ fonts-dejavu-core,
+ rofi,
+ waybar,
+ lxpolkit,
+ pipewire,
+ wireplumber,
+ xwayland,
+ xdg-desktop-portal,
+ xdg-desktop-portal-gtk,
+ xdg-desktop-portal-wlr
+Recommends: swaybg, grim, slurp, swaylock, swayidle, network-manager-gnome
+Suggests: mako, sway-notification-center
+Description: configurable tiling Wayland compositor
+ opossumWM provides independent workspaces per monitor, tiling layouts,
+ window animations, configurable input and output settings, and optional
+ SceneFX rendering for blur and rounded corners. Mako is optional.
