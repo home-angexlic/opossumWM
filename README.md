@@ -6,7 +6,9 @@ A lightweight, configurable Wayland compositor for Arch Linux and Debian testing
 
 ## Install
 
-On **Arch Linux x86_64**, build and install from the release branch:
+### Arch Linux (x86_64)
+
+Build and install from the release branch:
 
 ```sh
 sudo pacman -Syu --needed git base-devel
@@ -17,7 +19,22 @@ makepkg -si
 
 The standard Arch `makepkg -si` workflow installs dependencies, builds, runs checks, and installs through pacman. Personal configuration is preserved. Debug packages are disabled by default.
 
-On **Debian testing amd64**, use the native Debian package recipe. See the [Debian installation guide](docs/debian.md) for the full commands and current portal limitations. Debian 13 stable does not ship the required wlroots 0.20 development package.
+### Debian testing (amd64)
+
+Run these commands on Debian testing:
+
+```sh
+sudo apt update
+sudo apt install git build-essential debhelper meson ninja-build pkgconf \
+  libwlroots-0.20-dev libscenefx-0.5-dev libwayland-dev wayland-protocols \
+  libxkbcommon-dev libinput-dev libdrm-dev libpixman-1-dev python3
+git clone --branch release/opossumwm-0.1.0 https://github.com/home-angexlic/opossumWM.git
+cd opossumWM
+dpkg-buildpackage -us -uc -b
+sudo apt install ../opossumwm_0.7.0_amd64.deb
+```
+
+Debian 13 stable does not provide the required wlroots 0.20 development package. See the [Debian guide](docs/debian.md) for updates, notifications, and the current screen sharing limitation.
 
 Choose **opossumWM** in your login manager, or start `opossumwm-session` from a local text console. To try it in a window inside an existing Wayland session:
 
@@ -30,7 +47,7 @@ Run `opossumwm --doctor` to check your setup, or `opossumwm-health` inside the s
 <details>
 <summary>Update an existing installation</summary>
 
-Run these commands from the root of your release checkout. Log out and back in after installing. For automatic recovery from a damaged checkout or package, run `./update.sh` from the checkout root; it preserves the old folder and your personal config.
+On Arch, run these commands from the root of your release checkout. Log out and back in after installing. For automatic recovery from a damaged checkout or package, run `./update.sh` from the checkout root; it preserves the old folder and your personal config. Debian update commands are in the [Debian guide](docs/debian.md).
 
 ```sh
 git pull --ff-only
